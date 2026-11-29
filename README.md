@@ -35,7 +35,7 @@ Install the package for your platform and sign in through the official SoundClou
 
 **2.3.0** improves playback and large-collection performance, adds keyboard controls and help, expands English localization, and refines the desktop queue and update settings. Audio processing, collection sorting, progress checkpoints and Android notification artwork now use background workers. See the [release notes](release-notes/2.3.0.md). macOS requires 14.4+; disk images are not Apple-notarized.
 
-Install over your existing application to keep settings and music data. Windows, Linux and Android 2.0.0 and older builds require a one-time manual download because their updater allows only the former repository path. See the [upgrade notes](release-notes/2.3.0.md#updating).
+Install over your existing application to keep settings and music data. Version 2.2.0 and older builds require a one-time manual download of 2.3.0 after the GitHub repository-owner migration. See the [upgrade notes](release-notes/2.3.0.md#updating).
 
 ## Your music, your rhythm
 

@@ -269,3 +269,14 @@ historical test key. Keep them intact. The optimization checks use a separate
 `build/optimization-review/avd/SangeOptimization.avd` image and the existing
 `build/android-lifecycle/test.keystore`. Run only one emulator on a selected
 port, and verify its package inventory before installing a smoke-test app.
+
+## 2.3.0 repository-owner migration
+
+GitHub now redirects `sykia/sange` to `sosanii/sange` and returns download URLs
+under the current owner. Version 2.3.0 explicitly allows both exact repository
+paths and checks the current owner's API endpoint. Previously installed binaries
+cannot accept the new owner retroactively, so 2.2.0 and older need a manual
+in-place upgrade. At the user's request, release build dispatches use
+`reuse_validation=true`, and the release-body marker `sange:reuse-validation`
+prevents automatically repeating the already-completed regression/installer
+audits. Ordinary CI and unmarked future releases keep their default checks.

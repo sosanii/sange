@@ -2767,7 +2767,7 @@ void SoundCloud::createPlaylist(const QString &title, bool includeCurrent) {
 void SoundCloud::openExternal(const QString &value) {
     QUrl url(value);
     const bool soundcloud = url.host() == "soundcloud.com" || url.host().endsWith(".soundcloud.com");
-    const bool updates = url.host() == "github.com" && url.path() == "/sykia/sange/releases/latest";
+    const bool updates = url.host() == "github.com" && (url.path() == "/sykia/sange/releases/latest" || url.path() == "/sosanii/sange/releases/latest");
     if (url.scheme() == "https" && (soundcloud || updates)) QDesktopServices::openUrl(url);
 }
 void SoundCloud::copyText(const QString &text) { QGuiApplication::clipboard()->setText(text); }

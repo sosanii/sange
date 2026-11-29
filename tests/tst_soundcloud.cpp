@@ -3573,7 +3573,7 @@ private slots:
         QCoreApplication::setApplicationVersion("1.0.0");
         const QString name = updateFixtureName("999.0");
         QJsonObject asset{{"name", name}, {"digest", "sha256:" + QString(64, '0')}, {"size", 4},
-            {"browser_download_url", "https://github.com/sykia/sange/releases/download/v999.0/" + name}};
+            {"browser_download_url", "https://github.com/sosanii/sange/releases/download/v999.0/" + name}};
         net.responses = {{200, QJsonDocument(QJsonObject{{"tag_name", "v999.0"}, {"assets", QJsonArray{asset}}}).toJson()}};
         const auto before = net.requests.size(); sc.checkForUpdates(true);
         QTRY_VERIFY(!sc.state()["updateChecking"].toBool());

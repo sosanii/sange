@@ -77,7 +77,7 @@ If the hash differs, download the file again before installing.
 
 Install the new package over the existing installation. Do not uninstall or clear application data first. Sange retains SCrip's settings and storage identities; Android keeps `org.scrip.app` and requires the installed release's signing certificate.
 
-Windows, Linux and Android 2.0.0 and older builds allow only the former repository download path. Download 2.3.0 manually from Releases for this first upgrade. Plugins whose host version range excludes 2.3.0 need an updated manifest from their author. An expired or revoked SoundCloud session still requires sign-in.
+Version 2.2.0 and older builds allow only the former GitHub repository-owner download path. Download 2.3.0 manually from Releases for this first upgrade. Plugins whose host version range excludes 2.3.0 need an updated manifest from their author. An expired or revoked SoundCloud session still requires sign-in.
 
 See [2.3.0 release notes](https://github.com/sykia/sange/blob/main/release-notes/2.3.0.md).
 

@@ -1,7 +1,7 @@
 {
   "version": "2.3.0",
   "validation_reused": true,
-  "application_changes_after_validation": false,
+  "application_changes_after_validation": true,
   "prior_suites": {
     "ctest": 10,
     "python": 29,
@@ -15,6 +15,7 @@
   "release_only_changes": [
     "Version and installer metadata",
     "Release notes and documentation",
-    "Opt-in validation reuse for build workflows"
+    "Opt-in validation reuse for build workflows",
+    "Exact GitHub repository-owner allowlist migration from sykia/sange to sosanii/sange; regression tests not rerun at user request"
   ]
 }

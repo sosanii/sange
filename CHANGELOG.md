@@ -9,6 +9,7 @@
 - Refine queue inspection and update settings, expand English localization, and split backend/UI components without changing storage identities.
 - Restore saved sessions after keyring unlock and hide incomplete tracks outside global search.
 - Harden OAuth diagnostic handling and preserve safe service details separately from translated application messages.
+- Accept the current `sosanii/sange` updater identity while retaining the legacy `sykia/sange` allowlist; older clients need one manual upgrade.
 - Reuse the completed validation run for this release; do not repeat regression or installer suites.
 
 ## 2.2.0 — November 21, 2026

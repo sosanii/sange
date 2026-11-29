@@ -25,7 +25,7 @@ void SoundCloud::checkForUpdates(bool manual) {
     if (m_state.value("updateChecking").toBool() || m_state.value("updateDownloading").toBool() || m_state.value("updateInstalling").toBool()) return;
     set("updateError", ""); set("updateManual", manual); set("updateChecking", true);
     set("updateAvailable", false); set("updateResult", sangeTr("Проверяем обновления…"));
-    QNetworkRequest req(QUrl("https://api.github.com/repos/sykia/sange/releases/latest"));
+    QNetworkRequest req(QUrl("https://api.github.com/repos/sosanii/sange/releases/latest"));
     req.setRawHeader("Accept", "application/vnd.github+json"); req.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
     req.setRawHeader("User-Agent", "Sange-update-checker"); req.setTransferTimeout(15000);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -57,7 +57,7 @@ void SoundCloud::checkForUpdates(bool manual) {
             m_updateVersion = remote; m_updateDigest = m_updateReadyDigest;
         }
         set("latestVersion", remote); set("updateAvailable", newerThanCurrent);
-        set("updateUrl", "https://github.com/sykia/sange/releases/latest");
+        set("updateUrl", "https://github.com/sosanii/sange/releases/latest");
         if (QVersionNumber::compare(latest, current) <= 0) { set("updateResult", sangeTr("Установлена последняя версия")); return; }
         QString suffix;
 #ifdef Q_OS_ANDROID
@@ -86,7 +86,7 @@ void SoundCloud::checkForUpdates(bool manual) {
                 !lowerDigest.startsWith("sha256:") || lowerDigest.size() != 71 ||
                 !QRegularExpression("^sha256:[0-9a-f]{64}$").match(lowerDigest).hasMatch() ||
                 url.scheme() != "https" || url.host() != "github.com" || url.port() != -1 || !url.userInfo().isEmpty() ||
-                !url.path().startsWith("/sykia/sange/releases/download/")) continue;
+                !(url.path().startsWith("/sykia/sange/releases/download/") || url.path().startsWith("/sosanii/sange/releases/download/"))) continue;
             if (sameReadyRelease && (m_updateReadyName != name || m_updateReadyDigest != lowerDigest || m_updateExpectedSize != qint64(size))) {
                 m_updatePath.clear(); m_updateReadyVersion.clear(); m_updateReadyName.clear(); m_updateReadyDigest.clear();
                 set("updateReady", false); sameReadyRelease = false;
@@ -107,7 +107,7 @@ void SoundCloud::checkForUpdates(bool manual) {
 void SoundCloud::downloadUpdate() {
     if (!m_state.value("updateAvailable").toBool() || m_updateReply || m_state.value("updateDownloading").toBool() || m_state.value("updateInstalling").toBool() || m_updateAsset.isEmpty()) return;
     const QUrl url(m_updateAsset.value("browser_download_url").toString());
-    if (url.scheme() != "https" || url.host() != "github.com" || url.port() != -1 || !url.userInfo().isEmpty() || !url.path().startsWith("/sykia/sange/releases/download/") || m_updateVersion != m_state.value("latestVersion").toString()) { set("updateError", sangeTr("Источник или версия файла обновления не разрешены.")); return; }
+    if (url.scheme() != "https" || url.host() != "github.com" || url.port() != -1 || !url.userInfo().isEmpty() || !(url.path().startsWith("/sykia/sange/releases/download/") || url.path().startsWith("/sosanii/sange/releases/download/")) || m_updateVersion != m_state.value("latestVersion").toString()) { set("updateError", sangeTr("Источник или версия файла обновления не разрешены.")); return; }
     const QString dir = QStandardPaths::writableLocation(
 #ifdef Q_OS_ANDROID
         QStandardPaths::AppDataLocation
