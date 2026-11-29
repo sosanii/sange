@@ -426,24 +426,14 @@ ApplicationWindow {
                 RowLayout {
                     Layout.fillWidth: true; spacing: 6
                     Caption { text: row.modelData.title || row.modelData.username || qsTr("Без названия"); Layout.fillWidth: true; font.bold: true; color: row.modelData.urn === app.api.current?.urn ? app.accent : app.ink }
-                    AbstractButton {
-                        visible: row.modelData.access === "preview"
-                        Layout.preferredWidth: 18; Layout.preferredHeight: 18
-                        hoverEnabled: true; focusPolicy: Qt.StrongFocus
-                        Accessible.name: qsTr("Только фрагмент; полная версия может требовать Go+")
-                        ToolTip.text: Accessible.name
-                        ToolTip.visible: app.showTooltips && (hovered || down || visualFocus)
-                        ToolTip.delay: 250
-                        contentItem: Item {
-                            Rectangle { anchors.centerIn: parent; width: 6; height: 6; radius: 3; color: app.accent }
-                        }
-                        background: Rectangle {
-                            radius: width / 2
-                            color: Qt.alpha(app.accent, parent.down ? 0.20 : parent.hovered ? 0.14 : 0.07)
-                            border.width: 1
-                            border.color: Qt.alpha(app.accent, parent.visualFocus ? 0.75 : parent.hovered ? 0.32 : 0.16)
-                        }
-                    }
+                    Caption {
+                                visible: row.modelData.access === "preview"
+                                objectName: "previewTrackBadge"
+                                text: qsTr("Фрагмент")
+                                color: app.accent
+                                font.pixelSize: 11
+                                Accessible.name: qsTr("Неполный трек — доступен только фрагмент")
+                            }
                 }
                 Caption { text: (sc.displayArtist(row.modelData) || (row.modelData.track_count ? row.modelData.track_count + qsTr(" треков") : "SoundCloud")) + (sc.trackAvailability(row.modelData) ? " · " + sc.trackAvailability(row.modelData) : ""); Layout.fillWidth: true; color: app.muted; font.pixelSize: 12; TapHandler { enabled: !!row.modelData.user?.urn && !sc.hasSeparateArtist(row.modelData); onTapped: app.openProfile(row.modelData.user) } }
             }

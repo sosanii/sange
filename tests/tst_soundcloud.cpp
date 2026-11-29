@@ -390,6 +390,110 @@ private slots:
         sc.undoQueueEdit(); QCOMPARE(sc.m_queue, QVariantList({a})); QCOMPARE(sc.m_queueIndex, -1);
         QVERIFY(!sc.state()["playing"].toBool()); QCOMPARE(sc.m_playGeneration, stopped);
     }
+    void hidePreviewFiltersViewsButPreservesSearchAndCachedData() {
+        Network net; SoundCloud sc(nullptr, &net, secrets); sc.set("configured", false);
+        const QVariantMap full{{"urn", "soundcloud:tracks:full"}, {"access", "playable"}};
+        const QVariantMap preview{{"urn", "soundcloud:tracks:preview"}, {"access", "preview"}};
+        const QVariantList tracks{preview, full, preview};
+        sc.m_lastPath = "/me/likes/tracks?limit=30";
+        sc.set("tracks", tracks); sc.set("playlistTracks", tracks);
+        sc.set("home", QVariantList{QVariantMap{{"tracks", tracks}}, QVariantMap{{"tracks", QVariantList{preview}}}});
+        sc.setHidePreviewTracks(true);
+        QCOMPARE(sc.collectionTracks(), QVariantList{full});
+        QCOMPARE(sc.trackModel()->rowCount(), 1);
+        QCOMPARE(sc.playlistRows(), QVariantList{full});
+        QCOMPARE(sc.homeShelves().size(), 1);
+        QCOMPARE(sc.homeShelves()[0].toMap()["tracks"].toList(), QVariantList{full});
+        QCOMPARE(sc.state()["tracks"].toList(), QVariantList{full});
+        QCOMPARE(sc.m_state["tracks"].toList(), tracks);
+        sc.m_lastPath = "/tracks?q=preview";
+        sc.set("tracks", tracks);
+        QCOMPARE(sc.collectionTracks(), tracks);
+        QCOMPARE(sc.trackModel()->rowCount(), 3);
+        sc.setHidePreviewTracks(false);
+        QCOMPARE(sc.playlistRows(), tracks);
+        QCOMPARE(sc.homeShelves().size(), 2);
+        sc.setHidePreviewTracks(true);
+        Network restoredNet; SoundCloud restored(nullptr, &restoredNet, secrets);
+        QVERIFY(restored.state()["hidePreviewTracks"].toBool());
+    }
+    void hidePreviewKeepsQueueIdentityAndFiltersSearchPlayback() {
+        Network net; SoundCloud sc(nullptr, &net, secrets); sc.set("configured", false);
+        const QVariantMap a{{"urn", "soundcloud:tracks:a"}, {"access", "blocked"}};
+        const QVariantMap b{{"urn", "soundcloud:tracks:b"}, {"access", "blocked"}};
+        const QVariantMap preview{{"urn", "soundcloud:tracks:preview"}, {"access", "preview"}};
+        sc.m_queue = {preview, a, preview, b}; sc.m_queueIndex = 1; sc.resetQueueOrder();
+        const auto ids = sc.m_queueIds;
+        sc.set("current", a);
+        const int generation = sc.m_playGeneration;
+        sc.setHidePreviewTracks(true);
+        QCOMPARE(sc.m_queue, QVariantList({a, b}));
+        QCOMPARE(sc.m_queueIds, QList<int>({ids[1], ids[3]}));
+        QCOMPARE(sc.m_queueIndex, 0); QCOMPARE(sc.m_playGeneration, generation);
+        sc.playMix({preview, a, preview, b}, 2);
+        QCOMPARE(sc.m_queue, QVariantList({a, b}));
+        QCOMPARE(sc.state()["current"].toMap(), b);
+        sc.enqueue(preview); QCOMPARE(sc.m_queue.size(), 2);
+        QVERIFY(sc.enqueueTracks({preview, a}).isEmpty());
+        QCOMPARE(sc.m_queue.size(), 3);
+        for (const auto &entry : sc.m_queue) QVERIFY(entry.toMap()["access"] != "preview");
+        sc.m_waveMode = "library";
+        const auto queue = sc.m_queue;
+        sc.playMix({preview});
+        QCOMPARE(sc.m_queue, queue); QCOMPARE(sc.m_waveMode, QString("library"));
+        sc.m_waveMode.clear();
+        QVERIFY(net.requests.isEmpty());
+    }
+    void hidePreviewRestoresSavedWaveWithoutIncompleteTracks() {
+        const auto cleanup = qScopeGuard([] { QSettings().remove("playback/session"); QSettings().remove("playback/waves/library"); });
+        Network net; SoundCloud sc(nullptr, &net, secrets); sc.set("configured", false);
+        const QVariantMap full{{"urn", "soundcloud:tracks:full"}, {"access", "playable"}, {"duration", 90000}};
+        const QVariantMap preview{{"urn", "soundcloud:tracks:preview"}, {"access", "preview"}};
+        const QVariantMap profile{{"urn", "soundcloud:users:1"}};
+        sc.setHidePreviewTracks(true);
+        sc.set("signedIn", true); sc.set("profile", profile);
+        const QVariantMap snapshot{{"account", "soundcloud:users:1"}, {"waveMode", "library"},
+            {"queue", QVariantList{preview, full, preview}}, {"index", 0}, {"position", 30000}};
+        QSettings().setValue("playback/session", QJsonDocument::fromVariant(snapshot).toJson());
+        sc.restorePlayback(profile);
+        QCOMPARE(sc.m_queue, QVariantList{full});
+        QCOMPARE(sc.m_queueIndex, 0); QCOMPARE(sc.state()["current"].toMap(), full);
+        QCOMPARE(sc.position(), qint64(0)); QCOMPARE(sc.m_waveMode, QString("library"));
+        QVERIFY(net.requests.isEmpty());
+    }
+    void hidePreviewSkipsStreamsThatOnlyOfferAFragment() {
+        Network net; SoundCloud sc(nullptr, &net, secrets); sc.set("configured", false);
+        sc.m_access = "fixture-access"; sc.m_expires = QDateTime::currentSecsSinceEpoch() + 3600;
+        sc.setHidePreviewTracks(true);
+        net.responses = {{200, "{\"preview_mp3_128_url\":\"https://cdn.example/preview.mp3\"}"}};
+        const QVariantMap unknown{{"urn", "soundcloud:tracks:unknown"}};
+        const QVariantMap next{{"urn", "soundcloud:tracks:next"}, {"access", "blocked"}};
+        sc.m_lastPath = "/me/likes/tracks";
+        sc.set("tracks", QVariantList{unknown, next});
+        sc.playMix({unknown, next});
+        QTRY_COMPARE(sc.state()["current"].toMap(), next);
+        QCOMPARE(sc.m_queue, QVariantList{next});
+        QCOMPARE(sc.collectionTracks(), QVariantList{next});
+        sc.m_lastPath = "/tracks?q=unknown";
+        QCOMPARE(sc.collectionTracks()[0].toMap()["access"].toString(), QString("preview"));
+        QCOMPARE(net.requests.size(), 1);
+        QVERIFY(sc.m_player.source().isEmpty());
+    }
+    void hidePreviewPaginatesPastHiddenOnlyPages() {
+        Network net; SoundCloud sc(nullptr, &net, secrets); sc.set("configured", false);
+        QCoreApplication::processEvents();
+        sc.m_access = "fixture-access"; sc.m_expires = QDateTime::currentSecsSinceEpoch() + 3600;
+        sc.set("signedIn", true); sc.setHidePreviewTracks(true);
+        net.responses = {
+            {200, "{\"collection\":[{\"urn\":\"soundcloud:tracks:p\",\"access\":\"preview\"}],\"next_href\":\"https://api.soundcloud.com/me/likes/tracks?cursor=next\"}"},
+            {200, "{\"collection\":[{\"urn\":\"soundcloud:tracks:f\",\"access\":\"playable\"}]}"}};
+        sc.browse("likes");
+        QTRY_COMPARE(sc.collectionTracks().size(), 1);
+        QCOMPARE(sc.collectionTracks()[0].toMap()["urn"].toString(), QString("soundcloud:tracks:f"));
+        QCOMPARE(net.requests.size(), 2);
+        sc.setHidePreviewTracks(false);
+        QCOMPARE(sc.collectionTracks().size(), 2);
+    }
     void previewAccessDoesNotRequestFullAudioOrChangeQueue() {
         Network net; SoundCloud sc(nullptr, &net, secrets); sc.set("configured", false);
         const QVariantMap preview{{"urn", "soundcloud:tracks:1"}, {"access", "preview"}}, next{{"urn", "soundcloud:tracks:2"}, {"access", "blocked"}};
@@ -1148,7 +1252,7 @@ private slots:
         config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/SCrip";
         QVERIFY(QDir().mkpath(config));
     }
-    void init() { QFile::remove(QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath("playback-progress.json")); QSettings().remove("network/apiRelay"); QSettings().remove("player/playbackQuality"); QSettings().remove("player/preloadEnabled"); QSettings().remove("player/preloadWifiOnly"); qputenv("SCRIP_AUTH_MODE", "local"); QSettings().remove("player/repeatMode"); QSettings().remove("player/repeat"); QSettings().remove("player/shuffle"); prepare(); }
+    void init() { QFile::remove(QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath("playback-progress.json")); QSettings().remove("network/apiRelay"); QSettings().remove("player/playbackQuality"); QSettings().remove("player/preloadEnabled"); QSettings().remove("player/preloadWifiOnly"); QSettings().remove("player/hidePreviewTracks"); qputenv("SCRIP_AUTH_MODE", "local"); QSettings().remove("player/repeatMode"); QSettings().remove("player/repeat"); QSettings().remove("player/shuffle"); prepare(); }
     void migratesSecretsAndRestoresSession() {
         const QJsonObject session{{"client_id", "test-client"}, {"access_token", "old-access"}, {"refresh_token", "old-refresh"},
             {"expires_at", QDateTime::currentSecsSinceEpoch() + 3600}, {"user_session", true}};

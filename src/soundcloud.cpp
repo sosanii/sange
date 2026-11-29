@@ -259,6 +259,7 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
     set("sleepAtEnd", false);
     clearLoop();
     set("playbackQuality", qBound(0, preferences.value("player/playbackQuality", 0).toInt(), 1));
+    set("hidePreviewTracks", preferences.value("player/hidePreviewTracks", false).toBool());
     set("preloadEnabled", preferences.value("player/preloadEnabled", true).toBool());
     set("preloadWifiOnly", preferences.value("player/preloadWifiOnly", false).toBool());
     set("wifiPolicyAvailable", false);
@@ -537,6 +538,72 @@ void SoundCloud::finishStorageLoad(bool ok, const QJsonObject &connection, const
     if (ok && autoConnect && m_state.value("configured").toBool() && (!m_useWorker || m_userSession)) connectCatalog();
 }
 #endif
+bool SoundCloud::previewHidden(const QVariantMap &track) const {
+    return m_state.value("hidePreviewTracks").toBool()
+        && (track.value("access").toString() == "preview" || m_previewOnlyTracks.contains(urn(track)));
+}
+QVariantList SoundCloud::visibleTracks(const QVariantList &tracks) const {
+    if (!m_state.value("hidePreviewTracks").toBool()) return tracks;
+    QVariantList result;
+    for (const auto &track : tracks) if (!previewHidden(track.toMap())) result.append(track);
+    return result;
+}
+QVariantList SoundCloud::collectionTracks() const {
+    const auto tracks = m_state.value("tracks").toList();
+    // Global track search is the only surface that retains preview results.
+    return m_lastPath.startsWith("/tracks?") ? tracks : visibleTracks(tracks);
+}
+QVariantList SoundCloud::homeShelves() const {
+    auto shelves = m_state.value("home").toList();
+    if (!m_state.value("hidePreviewTracks").toBool()) return shelves;
+    QVariantList result;
+    for (const auto &entry : shelves) {
+        auto shelf = entry.toMap();
+        const auto tracks = visibleTracks(shelf.value("tracks").toList());
+        if (tracks.isEmpty()) continue;
+        shelf["tracks"] = tracks; result.append(shelf);
+    }
+    return result;
+}
+QVariantMap SoundCloud::state() const {
+    if (!m_state.value("hidePreviewTracks").toBool()) return m_state;
+    auto result = m_state;
+    result["tracks"] = collectionTracks();
+    result["playlistTracks"] = playlistRows();
+    result["home"] = homeShelves();
+    return result;
+}
+void SoundCloud::prunePreviewQueue() {
+    if (!m_state.value("hidePreviewTracks").toBool()) return;
+    syncQueueOrder();
+    int index = m_queueIndex;
+    bool changed = false;
+    for (int i = m_queue.size() - 1; i >= 0; --i) {
+        if (!previewHidden(m_queue[i].toMap())) continue;
+        if (i < m_queueIndex) --index;
+        m_queue.removeAt(i); m_queueIds.removeAt(i); changed = true;
+    }
+    if (!changed) return;
+    m_queueIndex = index < m_queue.size() ? index : -1;
+    m_plannedId = -1; m_forceNext = false;
+    syncQueueOrder(); cancelPreload();
+    set("queue", m_queue); set("queueIndex", m_queueIndex);
+}
+void SoundCloud::setHidePreviewTracks(bool enabled) {
+    if (m_state.value("hidePreviewTracks").toBool() == enabled) return;
+    QSettings().setValue("player/hidePreviewTracks", enabled);
+    set("hidePreviewTracks", enabled);
+    m_trackModel.update(collectionTracks());
+    emit collectionTracksChanged(); emit playlistRowsChanged(); emit homeShelvesChanged();
+    if (enabled) {
+        const auto current = m_state.value("current").toMap();
+        if (previewHidden(current)) startTrack(current, m_state.value("playbackActive").toBool());
+        else prunePreviewQueue();
+        savePlayback(); prepareNext();
+        if (collectionTracks().isEmpty() && !m_nextHref.isEmpty()) more();
+        if (playlistRows().isEmpty() && !m_playlistNext.isEmpty()) loadPlaylist(m_searchPlaylistItem, true);
+    }
+}
 void SoundCloud::set(const QString &key, const QVariant &input) {
     static const bool measure = qEnvironmentVariableIntValue("SCRIP_PERF") == 1;
     QElapsedTimer elapsed;
@@ -610,7 +677,7 @@ void SoundCloud::set(const QString &key, const QVariant &input) {
         if (queueChanged) { set("queue", queue); savePlayback(); }
     }
     if (key == "queue") m_queue = value.toList();
-    if (m_state.value(key) == value) return;
+    if (m_state.value(key) == value && (key != "tracks" || !m_state.value("hidePreviewTracks").toBool())) return;
     m_state[key] = value;
     if (key == "playbackActive") {
         if (value.toBool()) m_saveTimer.start();
@@ -626,7 +693,7 @@ void SoundCloud::set(const QString &key, const QVariant &input) {
         emit soundControlsChanged();
     }
     if (key == "queue" && m_queueIds != m_undoAfterIds) set("queueUndoAvailable", false);
-    if (key == "tracks") m_trackModel.update(value.toList());
+    if (key == "tracks") m_trackModel.update(collectionTracks());
     if (key == "tracks") emit collectionTracksChanged();
     else if (key == "playlistTracks") emit playlistRowsChanged();
     else if (key == "queue") emit queueTracksChanged();
@@ -761,6 +828,7 @@ void SoundCloud::token(const QUrlQuery &form, bool basic, TokenFlow flow, std::f
             return;
         }
         if (flow == TokenFlow::AuthorizationCode) {
+            m_previewOnlyTracks.clear();
             ++m_epoch; m_reads.clear();
             const auto track = m_comments.value("track").toString();
             ++m_commentsGeneration; m_commentsNext.clear(); m_commentsPages.clear(); m_comments.clear(); emit commentsChanged();
@@ -1104,6 +1172,7 @@ void SoundCloud::profile() { request("/me", [this](QJsonDocument d) {
 }); }
 QVariantMap SoundCloud::withLikeState(QVariantMap track) const {
     const auto id = urn(track);
+    if (m_previewOnlyTracks.contains(id)) track["access"] = "preview";
     const auto counts = m_state.value("engagementCounts").toMap().value(id).toMap();
     for (auto it = counts.begin(); it != counts.end(); ++it) track[it.key()] = it.value();
     if (!id.startsWith("soundcloud:tracks:")) return track;
@@ -1215,13 +1284,16 @@ void SoundCloud::restorePlayback(const QVariantMap &profile) {
     if (snapshot.contains("shuffle")) { set("shuffle", snapshot.value("shuffle").toBool()); QSettings().setValue("player/shuffle", m_state.value("shuffle")); }
     restoreWaveState(snapshot);
     pruneRecommendations(false);
-    set("queue", m_queue); set("queueIndex", index);
-    const auto track = queue[index].toMap();
+    const bool skippedPreview = previewHidden(queue[index].toMap());
+    prunePreviewQueue();
+    set("queue", m_queue); set("queueIndex", m_queueIndex);
+    if (m_queueIndex < 0 || m_queueIndex >= m_queue.size()) return;
+    const auto track = m_queue[m_queueIndex].toMap();
     auto savedPosition = readProgress().value("current").toObject().toVariantMap();
     if (savedPosition.isEmpty())
         savedPosition = QJsonDocument::fromJson(QSettings().value("playback/position").toByteArray()).object().toVariantMap();
     const bool sameTrack = savedPosition.value("account").toString() == urn(profile) && savedPosition.value("track").toString() == urn(track);
-    m_restorePosition = qMax<qint64>(0, (sameTrack ? savedPosition.value("position") : snapshot.value("position")).toLongLong());
+    m_restorePosition = skippedPreview ? 0 : qMax<qint64>(0, (sameTrack ? savedPosition.value("position") : snapshot.value("position")).toLongLong());
     set("current", track); set("duration", track.value("duration")); set("position", m_restorePosition);
 }
 void SoundCloud::login() { beginLogin(true); }
@@ -1323,6 +1395,7 @@ void SoundCloud::callbackConnection() {
     }
 }
 bool SoundCloud::clearSession() {
+    m_previewOnlyTracks.clear();
 #ifdef Q_OS_LINUX
     m_storageRetryTimer.stop();
 #endif
@@ -1566,6 +1639,8 @@ void SoundCloud::collection(const QString &path, bool append) {
             else if (--m_searchPagesRemaining <= 0) { cancelCollectionSearch(); set("collectionSearchStatus", "limit"); }
             else QTimer::singleShot(350, this, [this, generation] { if (m_collectionSearch && !m_searchPlaylist && generation == m_listing) more(); });
         }
+        if (m_state.value("hidePreviewTracks").toBool() && collectionTracks().isEmpty() && !m_nextHref.isEmpty())
+            QTimer::singleShot(350, this, [this, generation] { if (generation == m_listing) more(); });
         if (m_lastPath.startsWith("/me/likes/tracks")) refreshLikeStates();
         if (m_lastPath.startsWith("/me/reposts/tracks")) {
             QSet<QString> pending;
@@ -2102,7 +2177,6 @@ void SoundCloud::refillWave() {
 
 void SoundCloud::playMix(const QVariantList &tracks, int index) {
     if (tracks.isEmpty()) return;
-    stopWave();
     const int selectedIndex = qBound(0, index, int(tracks.size()) - 1);
     QVariantList queue;
     int selectedQueueIndex = -1;
@@ -2110,7 +2184,7 @@ void SoundCloud::playMix(const QVariantList &tracks, int index) {
     int nextQueueIndex = -1;
     for (int i = 0; i < tracks.size(); ++i) {
         const auto &track = tracks[i];
-        if (!urn(track.toMap()).startsWith("soundcloud:tracks:")) continue;
+        if (!urn(track.toMap()).startsWith("soundcloud:tracks:") || previewHidden(track.toMap())) continue;
         const int queueIndex = queue.size();
         queue.append(track);
         if (i < selectedIndex) previousQueueIndex = queueIndex;
@@ -2118,6 +2192,7 @@ void SoundCloud::playMix(const QVariantList &tracks, int index) {
         else if (nextQueueIndex < 0) nextQueueIndex = queueIndex;
     }
     if (queue.isEmpty()) return;
+    stopWave();
     const int playIndex = selectedQueueIndex >= 0 ? selectedQueueIndex
         : nextQueueIndex >= 0 ? nextQueueIndex : previousQueueIndex;
     m_queue = queue; resetQueueOrder();
@@ -2277,6 +2352,8 @@ void SoundCloud::loadPlaylist(const QVariantMap &item, bool append) {
         set("playlistTracks", withLikeStates(tracks));
         set("playlistHasMore", !m_playlistNext.isEmpty());
         set("playlistBusy", false);
+        if (m_state.value("hidePreviewTracks").toBool() && playlistRows().isEmpty() && !m_playlistNext.isEmpty())
+            QTimer::singleShot(350, this, [this, generation] { if (generation == m_playlistGeneration) loadPlaylist(m_searchPlaylistItem, true); });
         if (m_collectionSearch && m_searchPlaylist) {
             if (m_playlistNext.isEmpty()) { cancelCollectionSearch(); set("collectionSearchStatus", "complete"); }
             else if (--m_searchPagesRemaining <= 0) { cancelCollectionSearch(); set("collectionSearchStatus", "limit"); }
@@ -2303,13 +2380,14 @@ QString SoundCloud::enqueueTracks(const QVariantList &tracks) {
     const bool hasCurrent = m_queueIndex >= 0 && m_queueIndex < m_queue.size();
     int at = hasCurrent ? m_queueIndex + 1 : m_queue.size();
     syncQueueOrder();
-    for (const auto &track : tracks) { m_queueIds.insert(at, m_nextQueueId++); auto manual = track.toMap(); manual.remove("scripAutomaticRecommendation"); manual["scripManualQueue"] = true; m_queue.insert(at++, manual); }
+    for (const auto &track : visibleTracks(tracks)) { m_queueIds.insert(at, m_nextQueueId++); auto manual = track.toMap(); manual.remove("scripAutomaticRecommendation"); manual["scripManualQueue"] = true; m_queue.insert(at++, manual); }
     m_plannedId = -1;
     if (hasCurrent) m_forceNext = true;
     set("queue", m_queue); savePlayback(); prepareNext();
     return {};
 }
 void SoundCloud::enqueue(const QVariantMap &item) {
+    if (previewHidden(item)) return;
     if (!urn(item).startsWith("soundcloud:tracks:")) return;
     auto manual = item; manual.remove("scripAutomaticRecommendation"); manual["scripManualQueue"] = true;
     syncQueueOrder(); m_plannedId = -1;
@@ -2324,10 +2402,11 @@ void SoundCloud::enqueue(const QVariantMap &item) {
     prepareNext();
 }
 void SoundCloud::play(const QVariantMap &item) {
+    if (previewHidden(item)) return;
     stopWave();
     if (item.value("kind").toString() == "playlist" || urn(item).startsWith("soundcloud:playlists:")) { openPlaylist(item); return; }
     m_queue.clear(); resetQueueOrder();
-    for (const auto &entry : m_state.value("tracks").toList()) if (urn(entry.toMap()).startsWith("soundcloud:tracks:")) m_queue.append(entry);
+    for (const auto &entry : visibleTracks(m_state.value("tracks").toList())) if (urn(entry.toMap()).startsWith("soundcloud:tracks:")) m_queue.append(entry);
     m_queueIndex = -1;
     for (int i=0; i<m_queue.size(); ++i) if (urn(m_queue[i].toMap()) == urn(item)) m_queueIndex = i;
     if (m_queueIndex < 0) { m_queue.prepend(item); m_queueIndex = 0; }
@@ -2373,6 +2452,7 @@ void SoundCloud::undoQueueEdit() {
     if (currentId >= 0 && current < 0) return;
     m_queue = queue; m_queueIndex = current;
     restoreQueueOrder(order);
+    prunePreviewQueue();
     finishQueueEdit();
     if (order.value("forced").toBool()) { m_forceNext = true; savePlayback(); prepareNext(); }
     set("queueUndoAvailable", false);
@@ -2939,6 +3019,20 @@ void SoundCloud::setCrossfadeSeconds(int seconds) {
 #endif
 }
 void SoundCloud::startTrack(const QVariantMap &track, bool autoplay, qint64 position, bool recovery) {
+    const bool hidden = previewHidden(track);
+    prunePreviewQueue();
+    if (hidden) {
+        if (m_queueIndex >= 0 && m_queueIndex < m_queue.size()) {
+            startTrack(m_queue[m_queueIndex].toMap(), autoplay);
+        } else if (!m_waveMode.isEmpty() && autoplay) {
+            set("current", QVariantMap{}); set("buffering", false);
+            m_waveWaiting = true; set("playbackActive", true); refillWave();
+        } else {
+            pausePlayback(); player().stop();
+            set("current", QVariantMap{}); set("buffering", false); set("playing", false);
+        }
+        return;
+    }
     if (!recovery) {
         clearLoop();
         if (m_sleepAtEnd) cancelSleepTimer();
@@ -3005,6 +3099,14 @@ void SoundCloud::startTrack(const QVariantMap &track, bool autoplay, qint64 posi
         m_previewStreamAvailable = !object.value("preview_mp3_128_url").toString().isEmpty();
         m_streamCandidates = fullStreams(object);
         if (m_streamCandidates.isEmpty()) {
+            if (m_previewStreamAvailable && m_state.value("hidePreviewTracks").toBool()) {
+                auto preview = m_state.value("current").toMap(); preview["access"] = "preview";
+                m_previewOnlyTracks.insert(urn(preview));
+                refreshLikeStates();
+                if (m_queueIndex >= 0 && m_queueIndex < m_queue.size()) m_queue[m_queueIndex] = preview;
+                startTrack(preview, m_state.value("playbackActive").toBool());
+                return;
+            }
             m_startupPending = false; set("playbackActive", false); set("buffering", false); failAndroidRestore();
             fail(m_previewStreamAvailable
                 ? "SoundCloud предоставил только короткий фрагмент трека. Полная версия сейчас недоступна."

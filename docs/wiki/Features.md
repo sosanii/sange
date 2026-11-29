@@ -32,6 +32,16 @@ Local filtering searches only loaded rows. Whole-collection search is a separate
 - System media controls and Android background playback.
 - Seek using the supplied track waveform in the desktop track page or expanded Android player. If the image is missing or unsupported, the normal progress line remains available.
 
+**Hide incomplete tracks** in Settings → Sound is optional and saved across
+restarts. Enabling it immediately hides preview-only tracks from home shelves,
+feeds, collections and playlist views, and removes them from the playback queue,
+including restored waves. Global track search still shows them with a **Preview**
+label, but they are excluded from playback while the setting is enabled. If a
+stream request reveals that only a preview is available, playback skips that
+entry. Turning the setting off restores cached collection rows; it does not
+reinsert removed queue entries. The setting does not change your SoundCloud
+library or access permissions.
+
 Stream preferences select among formats actually returned by SoundCloud. They do not guarantee a bitrate. Preview-only tracks are identified; full playback does not silently substitute a preview. Preloading and temporary HLS caching are not a persistent offline library.
 
 ## Profiles, playlists and comments

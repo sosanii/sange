@@ -1834,6 +1834,14 @@ Window {
                         LikeButton { id: tileLike; anchors.fill: parent; round: true; track: tile.modelData }
                     }
                     Rectangle {
+                        visible: tile.modelData.access === "preview"
+                        anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 8
+                        width: fragmentText.implicitWidth + 14; height: 24; radius: 8
+                        color: app.panel
+                        Txt { id: fragmentText; anchors.centerIn: parent; text: qsTr("Фрагмент"); font.pixelSize: 11; color: app.accent }
+                        Accessible.name: qsTr("Неполный трек — доступен только фрагмент")
+                    }
+                    Rectangle {
                         opacity: tileHover.hovered || Qt.platform.os === "android" ? 1 : 0
                         visible: opacity > 0; enabled: opacity > 0.5
                         Behavior on opacity { NumberAnimation { duration: app.motion * 0.65; easing.type: Easing.OutCubic } }
@@ -1939,23 +1947,13 @@ Window {
                         RowLayout {
                             Layout.fillWidth: true; spacing: 6
                             Txt { Layout.fillWidth: true; text: row.modelData.title || qsTr("Без названия"); font.pixelSize: 12; font.weight: row.currentTrack ? Font.DemiBold : Font.Medium; TapHandler { onTapped: app.openTrack(row.modelData) } }
-                            AbstractButton {
+                            Txt {
                                 visible: row.modelData.access === "preview"
-                                Layout.preferredWidth: 18; Layout.preferredHeight: 18
-                                hoverEnabled: true; focusPolicy: Qt.StrongFocus
-                                Accessible.name: qsTr("Только фрагмент; полная версия может требовать Go+")
-                                ToolTip.text: Accessible.name
-                                ToolTip.visible: app.showTooltips && (hovered || down || visualFocus)
-                                ToolTip.delay: 250
-                                contentItem: Item {
-                                    Rectangle { anchors.centerIn: parent; width: 6; height: 6; radius: 3; color: app.accent }
-                                }
-                                background: Rectangle {
-                                    radius: width / 2
-                                    color: Qt.alpha(app.accent, parent.down ? 0.20 : parent.hovered ? 0.14 : 0.07)
-                                    border.width: 1
-                                    border.color: Qt.alpha(app.accent, parent.visualFocus ? 0.75 : parent.hovered ? 0.32 : 0.16)
-                                }
+                                objectName: "previewTrackBadge"
+                                text: qsTr("Фрагмент")
+                                color: app.accent
+                                font.pixelSize: 11
+                                Accessible.name: qsTr("Неполный трек — доступен только фрагмент")
                             }
                         }
                         Txt { Layout.fillWidth: true; text: (sc.displayArtist(row.modelData) || "SoundCloud") + (sc.trackAvailability(row.modelData) ? " · " + sc.trackAvailability(row.modelData) : ""); color: app.muted; font.pixelSize: 11; TapHandler { enabled: !!row.modelData.user?.urn && !sc.hasSeparateArtist(row.modelData); onTapped: app.openProfile(row.modelData.user) } }

@@ -619,3 +619,7 @@
             {QStringLiteral("Не удалось запустить обработанный аудиовыход."), QStringLiteral("Could not start the processed audio output.")},
             {QStringLiteral("Аудиовыход недоступен. Эквалайзер выключен."), QStringLiteral("Audio output unavailable. Equalizer disabled.")},
             {QStringLiteral("Аудиовыход не успевает обрабатывать звук. Эквалайзер выключен."), QStringLiteral("The audio output fell behind. Equalizer disabled.")},
+            {QStringLiteral("Скрывать неполные треки"), QStringLiteral("Hide incomplete tracks")},
+            {QStringLiteral("Убирать фрагменты из ленты, коллекций и волны и не добавлять их в очередь. В поиске они останутся с пометкой «Фрагмент»."), QStringLiteral("Hide previews from the feed, collections and wave, and exclude them from the queue. Search results keep them with a Preview label.")},
+            {QStringLiteral("Фрагмент"), QStringLiteral("Preview")},
+            {QStringLiteral("Неполный трек — доступен только фрагмент"), QStringLiteral("Incomplete track — preview only")},

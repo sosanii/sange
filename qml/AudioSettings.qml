@@ -32,6 +32,21 @@ ColumnLayout {
         momentName.forceActiveFocus()
     }
 
+    CheckBox {
+        Layout.fillWidth: true
+        objectName: "hidePreviewTracksControl"
+        text: qsTr("Скрывать неполные треки")
+        Accessible.name: text
+        checked: !!panel.audio.hidePreviewTracks
+        onToggled: panel.controller.setHidePreviewTracks(checked)
+    }
+    Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        color: panel.muted
+        text: qsTr("Убирать фрагменты из ленты, коллекций и волны и не добавлять их в очередь. В поиске они останутся с пометкой «Фрагмент».")
+    }
+
     Label {
         visible: panel.desktop
         color: panel.ink

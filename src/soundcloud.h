@@ -82,7 +82,7 @@ public:
     TrackModel *playlistEditModel() { return &m_playlistEditModel; }
     bool signedIn() const { return m_state.value("signedIn").toBool(); }
     bool seekable() const { return m_activePlayer->isSeekable(); }
-    QVariantMap state() const { return m_state; }
+    QVariantMap state() const;
     QVariantMap uiState() const {
         auto state = m_state;
         for (const auto *key : {"tracks", "playlistTracks", "queue", "home"}) state.remove(key);
@@ -91,10 +91,10 @@ public:
     }
 
     double volumeLevel() const { return m_state.value("volume").toDouble(); }
-    QVariantList collectionTracks() const { return m_state.value("tracks").toList(); }
-    QVariantList playlistRows() const { return m_state.value("playlistTracks").toList(); }
+    QVariantList collectionTracks() const;
+    QVariantList playlistRows() const { return visibleTracks(m_state.value("playlistTracks").toList()); }
     QVariantList queueTracks() const { return m_queue; }
-    QVariantList homeShelves() const { return m_state.value("home").toList(); }
+    QVariantList homeShelves() const;
 
     qint64 position() const { return m_state.value("position").toLongLong(); }
     qint64 duration() const { return m_state.value("duration").toLongLong(); }
@@ -228,6 +228,7 @@ public:
     bool equalizerPermitted() const;
     Q_INVOKABLE void setPlaybackQuality(int quality);
     Q_INVOKABLE void setPreloadEnabled(bool enabled);
+    Q_INVOKABLE void setHidePreviewTracks(bool enabled);
     Q_INVOKABLE void setPreloadWifiOnly(bool enabled);
     bool canGoNext() const;
     bool canResumePlayback() const;
@@ -270,6 +271,10 @@ private:
     void set(const QString &key, const QVariant &value);
     void fail(const QString &message);
     bool loadConfig();
+    QSet<QString> m_previewOnlyTracks;
+    bool previewHidden(const QVariantMap &track) const;
+    QVariantList visibleTracks(const QVariantList &tracks) const;
+    void prunePreviewQueue();
     bool saveSession(const QString &access, const QString &refresh, qint64 expires, bool userSession);
     void storageFailure();
 #ifdef Q_OS_LINUX
