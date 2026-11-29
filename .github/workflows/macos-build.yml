@@ -4,6 +4,11 @@ on:
     branches: [main, 'codex/macos-*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      reuse_validation:
+        description: Reuse completed validation and only build/package the release
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -30,22 +35,24 @@ jobs:
           modules: qtmultimedia qtshadertools
           cache: true
       - name: Configure
-        run: cmake -S . -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DBUILD_TESTING=ON
+        run: cmake -S . -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DBUILD_TESTING=${{ inputs.reuse_validation && 'OFF' || 'ON' }}
       - name: Build
         id: build
         run: cmake --build build/macos --parallel 3
       - name: Generate HLS seek fixture
+        if: ${{ !inputs.reuse_validation }}
         run: |
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
           bash tests/run-hls-seek.sh --generate-only
       - name: Test
+        if: ${{ !inputs.reuse_validation }}
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
           SCRIP_HLS_TEST_PLAYLIST: ${{ github.workspace }}/build/hls-seek-fixture/test.m3u8
         run: ctest --test-dir build/macos --output-on-failure --timeout 600
       - name: Verify native Keychain storage
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.reuse_validation }}
         run: |
           keychain="$PWD/build/macos/ci.keychain-db"
           security create-keychain -p ci-fixture "$keychain"
@@ -68,7 +75,7 @@ jobs:
           git archive --format=tar.gz --prefix="Sange-$version/" HEAD > "build/macos/sources/Sange-$version-source.tar.gz"
           SANGE_RELEASE_SOURCES="$PWD/build/macos/sources" bash packaging/macos/package.sh build/macos ${{ matrix.arch }}
       - name: Smoke test deployed application
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && !inputs.reuse_validation }}
         run: |
           mkdir -p build/macos/smoke-home
           qt_kit_dir="${QT_ROOT_DIR:?}"

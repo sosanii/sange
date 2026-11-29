@@ -68,7 +68,7 @@ public:
         return data;
     }
     double rate() const { return 1; } void setRate(double) {}
-    double volume() const { return c->state().value("volume").toDouble(); } void setVolume(double value) { c->volume(value); }
+    double volume() const { return c->volumeLevel(); } void setVolume(double value) { c->volume(value); }
     qlonglong position() const { return c->position() * 1000; }
     bool canNext() const { return m->snapshot().value("canNext").toBool(); }
     bool canPrevious() const { return m->snapshot().value("canPrevious").toBool(); }

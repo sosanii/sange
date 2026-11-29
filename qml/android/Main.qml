@@ -25,6 +25,12 @@ ApplicationWindow {
     palette.buttonText: app.ink
     palette.highlight: app.accent
     palette.highlightedText: app.foreground(app.accent)
+    PlaybackShortcuts {
+        id: playbackShortcuts
+        backend: sc
+        onQueueRequested: queue.opened ? queue.close() : queue.open()
+        onHelpRequested: app.page = 7
+    }
     readonly property var api: sc.uiState
     readonly property string homeAccount: sc.signedIn ? String(api.profile?.urn || "") : ""
     onHomeAccountChanged: if (homeAccount) Qt.callLater(function() {
@@ -195,11 +201,6 @@ ApplicationWindow {
         const c = timedTrackComments[low - 1]
         return c && sc.position - c.timestamp < 8000 ? c : ({})
     }
-    Timer {
-        interval: 450; repeat: true
-        running: player.visible && app.active && !commentsSheet.visible && !!app.commentState.hasMore && !app.commentState.busy && !app.commentState.error && (app.commentState.items || []).length < 5000
-        onTriggered: sc.loadComments(app.api.current.urn, true)
-    }
     function time(ms) { let s = Math.floor((ms || 0) / 1000); return Math.floor(s / 60) + ":" + (s % 60).toString().padStart(2, "0") }
     function searchNow() {
         Qt.inputMethod.hide()
@@ -293,6 +294,13 @@ ApplicationWindow {
     component PlayerButton: AbstractButton {
         
         id: transport
+        focusPolicy: Qt.StrongFocus
+        Rectangle {
+            anchors.fill: parent; anchors.margins: 2; z: 100
+            radius: width / 2; color: "transparent"
+            border.width: 2; border.color: transport.main ? app.foreground(app.accent) : app.ink
+            visible: transport.visualFocus
+        }
         hoverEnabled: true
         property string symbol: ""
         property bool active: false
@@ -375,7 +383,13 @@ ApplicationWindow {
 
     component Action: Button {
         id: control
-        
+        focusPolicy: Qt.StrongFocus
+        Rectangle {
+            anchors.fill: parent; anchors.margins: 2; z: 100
+            radius: height / 2; color: "transparent"
+            border.width: 2; border.color: control.primary ? app.foreground(app.accent) : app.ink
+            visible: control.visualFocus
+        }
         hoverEnabled: true
         property bool primary: false
         property string symbol: ""
@@ -465,7 +479,7 @@ ApplicationWindow {
                     Rectangle { Layout.preferredWidth: 22; Layout.preferredHeight: 22; radius: 7; color: app.accent; Image { anchors.fill: parent; anchors.margins: 3; source: "qrc:/qt/qml/SCrip/assets/blob.png"; fillMode: Image.PreserveAspectFit } }
                     Caption { text: "Sange"; color: app.muted; font.bold: true; font.pixelSize: 10; font.letterSpacing: 1.4 }
                 }
-                Caption { text: [qsTr("Слушай своё"), qsTr("На твоей волне"), qsTr("Найди свой звук"), qsTr("Твоя коллекция"), qsTr("Профиль"), qsTr("Настройки"), qsTr("Плагины")][app.page]; font.pixelSize: 27; font.bold: true }
+                Caption { text: [qsTr("Слушай своё"), qsTr("На твоей волне"), qsTr("Найди свой звук"), qsTr("Твоя коллекция"), qsTr("Профиль"), qsTr("Настройки"), qsTr("Плагины"), qsTr("Сочетания клавиш")][app.page]; font.pixelSize: 27; font.bold: true }
             }
             AbstractButton {
                 
@@ -665,13 +679,13 @@ ApplicationWindow {
         }
         ScrollView {
             id: settingsScroll
-            visible: app.page === 5 || app.page === 6
+            visible: app.page === 5 || app.page === 6 || app.page === 7
             Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.fillHeight: true
             contentWidth: availableWidth
             ColumnLayout {
                 width: settingsScroll.availableWidth
                 spacing: 18
-                Action { text: qsTr("Назад"); symbol: "back"; Layout.leftMargin: 20; onClicked: app.page = app.page === 6 ? 5 : 4 }
+                Action { text: qsTr("Назад"); symbol: "back"; Layout.leftMargin: 20; onClicked: app.page = app.page >= 6 ? 5 : 4 }
                 NetworkAccess { host: app; mobile: true; visible: app.page === 5; Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18 }
                 ColumnLayout {
                     visible: app.page === 5
@@ -742,6 +756,7 @@ ApplicationWindow {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         ink: app.ink; muted: app.muted
                     }
+                    Action { text: qsTr("Сочетания клавиш"); Layout.fillWidth: true; onClicked: app.page = 7 }
                     Action { text: qsTr("Плагины"); Layout.fillWidth: true; onClicked: app.page = 6 }
                     Caption { text: "Sange " + Qt.application.version + " · Android"; color: app.muted; font.pixelSize: 12 }
                 }
@@ -749,6 +764,11 @@ ApplicationWindow {
                     visible: app.page === 6
                     Layout.fillWidth: true; Layout.margins: 18
                     PluginManagerView { dark: app.dark; ink: app.ink; muted: app.muted; Layout.fillWidth: true; manager: pluginManager; appearanceHint: prefs.accentOverride || prefs.coverRadiusOverride ? qsTr("Пользовательское оформление перекрывает соответствующие свойства темы плагина.") : "" }
+                }
+                KeyboardHelp {
+                    visible: app.page === 7
+                    Layout.fillWidth: true; Layout.margins: 18
+                    host: app; bindings: playbackShortcuts.bindings
                 }
                 Item { Layout.fillWidth: true; implicitHeight: navigationFooter.height }
             }
@@ -773,7 +793,7 @@ ApplicationWindow {
             bottomMargin: navigationFooter.height
             visible: sc.signedIn && app.page > 0 && app.page < 5
             Layout.fillWidth: true; Layout.fillHeight: true
-            clip: true; model: collectionTools.transformed ? collectionTools.rows : sc.trackModel
+            clip: true; model: collectionTools.transformed ? collectionTools.filteredModel : sc.trackModel
             reuseItems: true
             cacheBuffer: Math.max(320, height / 2)
             pixelAligned: false

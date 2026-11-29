@@ -1,3 +1,4 @@
+#include "backendmessages.h"
 #include "soundcloud.h"
 #include <QJsonArray>
 #include <QUrl>
@@ -70,6 +71,7 @@ void SoundCloud::closePeople() {
 // Ingest once per physical GET, before distributing coalesced callbacks. Cached
 // objects keep their original provenance and are never ingested a second time.
 void SoundCloud::acceptEngagementCounts(const QJsonDocument &doc) {
+    QSet<QString> changed;
     auto counts = m_state.value("engagementCounts").toMap();
     std::function<void(const QJsonValue &)> visit = [&](const QJsonValue &value) {
         if (value.isArray()) {
@@ -84,6 +86,7 @@ void SoundCloud::acceptEngagementCounts(const QJsonDocument &doc) {
                     if (number.isDouble() && number.toDouble() >= 0)
                         it.value() = number.toVariant();
                 }
+                if (counts.value(id).toMap() != fields) changed.insert(id);
                 counts[id] = fields;
             }
             for (const auto &child : object) visit(child);
@@ -92,7 +95,7 @@ void SoundCloud::acceptEngagementCounts(const QJsonDocument &doc) {
     if (doc.isArray()) visit(doc.array()); else visit(doc.object());
     if (counts != m_state.value("engagementCounts").toMap()) {
         set("engagementCounts", counts);
-        refreshLikeStates();
+        refreshLikeStates(changed);
     }
 }
 
@@ -110,7 +113,7 @@ void SoundCloud::confirmEngagementCount(const QVariantMap &item, bool repost, bo
     if (ok && count >= 0 && item.value("reveal_stats", true).toBool()) {
         values[field] = qMax<qint64>(0, wasSelected ? count - 1 : count == std::numeric_limits<qint64>::max() ? count : count + 1);
         counts[id] = values; set("engagementCounts", counts);
-        refreshLikeStates();
+        refreshLikeStates({id});
     }
 }
 
@@ -131,7 +134,7 @@ void SoundCloud::loadPeople(const QVariantMap &user, const QString &kind, bool a
     request(path, [this, generation, path, append](QJsonDocument doc) {
         if (generation != m_peopleGeneration) return;
         if (!doc.isArray() && !doc.object().value("collection").isArray()) {
-            set("peopleError", "SoundCloud вернул некорректный список пользователей."); set("peopleBusy", false); return;
+            set("peopleError", sangeTr("SoundCloud вернул некорректный список пользователей.")); set("peopleBusy", false); return;
         }
         m_peoplePages.insert(path);
         auto people = append ? m_state.value("people").toList() : QVariantList{};
@@ -192,7 +195,7 @@ void SoundCloud::loadEngagement(const QString &kind) {
 void SoundCloud::loadEngagementPage(const QString &kind, const QString &path, int generation) {
     if (m_engagementPages[kind].contains(path)) {
         auto loading = m_state.value("engagementLoading").toMap(); loading[kind] = false; set("engagementLoading", loading);
-        auto errors = m_state.value("engagementErrors").toMap(); errors[kind] = "Не удалось прочитать все страницы. Повторите загрузку."; set("engagementErrors", errors);
+        auto errors = m_state.value("engagementErrors").toMap(); errors[kind] = sangeTr("Не удалось прочитать все страницы. Повторите загрузку."); set("engagementErrors", errors);
         return;
     }
     m_engagementPages[kind].insert(path);
@@ -200,7 +203,7 @@ void SoundCloud::loadEngagementPage(const QString &kind, const QString &path, in
         if (m_engagementGeneration.value(kind) != generation) return;
         if (!doc.isArray() && !doc.object().value("collection").isArray()) {
             auto loading = m_state.value("engagementLoading").toMap(); loading[kind] = false; set("engagementLoading", loading);
-            auto errors = m_state.value("engagementErrors").toMap(); errors[kind] = "SoundCloud вернул неполный ответ. Повторите загрузку."; set("engagementErrors", errors);
+            auto errors = m_state.value("engagementErrors").toMap(); errors[kind] = sangeTr("SoundCloud вернул неполный ответ. Повторите загрузку."); set("engagementErrors", errors);
             return;
         }
         auto state = m_state.value("engagement").toMap(); auto known = state.value(kind).toMap();
@@ -217,7 +220,7 @@ void SoundCloud::loadEngagementPage(const QString &kind, const QString &path, in
     });
 }
 void SoundCloud::likeCollection(const QVariantMap &item) {
-    if (!signedIn()) { fail("Войдите в SoundCloud, чтобы сохранять подборки."); return; }
+    if (!signedIn()) { fail(sangeTr("Войдите в SoundCloud, чтобы сохранять подборки.")); return; }
     const auto id = urn(item);
     const auto kind = id.startsWith("soundcloud:system-playlists:") ? QString("stationLikes") : QString("playlistLikes");
     if (!id.startsWith("soundcloud:system-playlists:") && !id.startsWith("soundcloud:playlists:")) return;
@@ -240,7 +243,7 @@ void SoundCloud::likeCollection(const QVariantMap &item) {
     });
 }
 void SoundCloud::toggleRepost(const QVariantMap &item) {
-    if (!signedIn()) { fail("Войдите в SoundCloud, чтобы делать репосты."); return; }
+    if (!signedIn()) { fail(sangeTr("Войдите в SoundCloud, чтобы делать репосты.")); return; }
     const auto id = urn(item);
     const bool track = id.startsWith("soundcloud:tracks:");
     if (!track && !id.startsWith("soundcloud:playlists:")) return;
@@ -270,13 +273,13 @@ void SoundCloud::fetchPlaylistSnapshot(const QString &id, std::function<void(QVa
         if (generation != m_playlistOperationGeneration) return;
         const auto count = doc.object().value("track_count");
         if (!count.isDouble() || count.toDouble() < 0 || count.toDouble() != count.toInt(-1)) {
-            failed("SoundCloud вернул неполный состав плейлиста."); return;
+            failed(sangeTr("SoundCloud вернул неполный состав плейлиста.")); return;
         }
         auto playlist = doc.object().toVariantMap();
         auto owner = urn(playlist.value("user").toMap());
         if (owner.isEmpty()) owner = playlist.value("user_urn").toString();
         if (urn(playlist) != id || owner.isEmpty() || owner != urn(m_state.value("profile").toMap()) || !signedIn()) {
-            failed("Редактировать можно только собственные плейлисты."); return;
+            failed(sangeTr("Редактировать можно только собственные плейлисты.")); return;
         }
         fetchPlaylistTracks(pathFor("playlists", id) + "/tracks?limit=200&linked_partitioning=true", playlist, {}, {}, done, failed);
     }, "GET", {}, true, failed);
@@ -286,27 +289,27 @@ void SoundCloud::fetchPlaylistTracks(const QString &path, QVariantMap playlist, 
     const QUrl pageUrl(path.startsWith('/') ? "https://api.soundcloud.com" + path : path);
     const QUrl tracksUrl("https://api.soundcloud.com" + pathFor("playlists", urn(playlist)) + "/tracks");
     const auto legacyPath = "/playlists/" + urn(playlist).section(':', -1) + "/tracks";
-    if (pageUrl.path() != tracksUrl.path() && pageUrl.path() != legacyPath) { failed("Не удалось прочитать страницы плейлиста."); return; }
+    if (pageUrl.path() != tracksUrl.path() && pageUrl.path() != legacyPath) { failed(sangeTr("Не удалось прочитать страницы плейлиста.")); return; }
     const auto pageKey = pageUrl.toString();
-    if (pages.contains(pageKey)) { failed("SoundCloud вернул повторную страницу. Изменения не сохранены."); return; }
+    if (pages.contains(pageKey)) { failed(sangeTr("SoundCloud вернул повторную страницу. Изменения не сохранены.")); return; }
     pages.insert(pageKey);
     const int generation = m_playlistOperationGeneration;
     request(path, [this, playlist, tracks, pages, done, failed, generation](QJsonDocument doc) mutable {
         if (generation != m_playlistOperationGeneration) return;
         if (!doc.isArray() && (!doc.object().value("collection").isArray()
             || (doc.object().contains("next_href") && !doc.object().value("next_href").isNull() && !doc.object().value("next_href").isString()))) {
-            failed("Не удалось прочитать состав плейлиста."); return;
+            failed(sangeTr("Не удалось прочитать состав плейлиста.")); return;
         }
         const auto array = doc.isArray() ? doc.array() : doc.object().value("collection").toArray();
         for (const auto &value : array) {
             const auto entry = value.toObject().toVariantMap();
-            if (!urn(entry).startsWith("soundcloud:tracks:")) { failed("Не удалось прочитать состав плейлиста. Изменения не сохранены."); return; }
+            if (!urn(entry).startsWith("soundcloud:tracks:")) { failed(sangeTr("Не удалось прочитать состав плейлиста. Изменения не сохранены.")); return; }
             tracks.append(entry);
         }
         const auto next = doc.object().value("next_href").toString();
         if (!next.isEmpty()) { fetchPlaylistTracks(next, playlist, tracks, pages, done, failed); return; }
         if (!playlist.contains("track_count") || playlist.value("track_count").toInt() != tracks.size()) {
-            failed("SoundCloud вернул неполный состав плейлиста. Изменения не сохранены."); return;
+            failed(sangeTr("SoundCloud вернул неполный состав плейлиста. Изменения не сохранены.")); return;
         }
         playlist["tracks"] = tracks; done(playlist);
     }, "GET", {}, true, failed);
@@ -314,14 +317,14 @@ void SoundCloud::fetchPlaylistTracks(const QString &path, QVariantMap playlist, 
 void SoundCloud::validatePlaylistSnapshot(const QString &id, const QVariantMap &original,
                                          std::function<void(QVariantMap)> done, TokenFailure failed) {
     fetchPlaylistSnapshot(id, [original, done, failed](QVariantMap latest) {
-        if (!samePlaylist(latest, original)) { failed("Плейлист изменился. Откройте его заново."); return; }
+        if (!samePlaylist(latest, original)) { failed(sangeTr("Плейлист изменился. Откройте его заново.")); return; }
         done(latest);
     }, failed);
 }
 void SoundCloud::editPlaylist(const QVariantMap &item) {
     if (m_state.value("playlistEditBusy").toBool()) return;
     const auto id = urn(item);
-    if (!signedIn() || !id.startsWith("soundcloud:playlists:")) { fail("Войдите в SoundCloud и выберите свой плейлист."); return; }
+    if (!signedIn() || !id.startsWith("soundcloud:playlists:")) { fail(sangeTr("Войдите в SoundCloud и выберите свой плейлист.")); return; }
     const int generation = ++m_editGeneration;
     m_editOriginal.clear(); m_playlistEditModel.update({}); set("playlistDraft", QVariantMap{}); set("playlistEditError", ""); set("playlistEditBusy", true);
     fetchPlaylistSnapshot(id, [this, generation](QVariantMap playlist) {
@@ -352,7 +355,7 @@ void SoundCloud::invalidatePlaylists() {
 }
 void SoundCloud::savePlaylist(const QString &title, const QString &description, bool privatePlaylist) {
     if (m_playlistWriteBusy || m_state.value("playlistEditBusy").toBool() || m_editOriginal.isEmpty() || !signedIn()) return;
-    if (title.trimmed().isEmpty()) { set("playlistEditError", "Укажите название плейлиста."); return; }
+    if (title.trimmed().isEmpty()) { set("playlistEditError", sangeTr("Укажите название плейлиста.")); return; }
     const auto draft = m_state.value("playlistDraft").toMap(); const auto id = urn(m_editOriginal);
     const int generation = m_editGeneration;
     m_playlistWriteBusy = true;
@@ -411,7 +414,7 @@ void SoundCloud::openLink(const QString &input) {
         if (url.host() == "open") url = QUrl(QUrlQuery(url).queryItemValue("url", QUrl::FullyDecoded));
         else if (url.scheme() == "soundcloud" && (url.host() == "users" || url.host() == "tracks" || url.host() == "playlists")) {
             const auto id = url.path().mid(1);
-            if (id.isEmpty() || id.contains('/') || !std::all_of(id.begin(), id.end(), [](QChar c) { return c.isDigit(); })) { fail("Некорректная ссылка SoundCloud."); return; }
+            if (id.isEmpty() || id.contains('/') || !std::all_of(id.begin(), id.end(), [](QChar c) { return c.isDigit(); })) { fail(sangeTr("Некорректная ссылка SoundCloud.")); return; }
             if (!m_state.value("connected").toBool()) { m_pendingLink = input; return; }
             const int generation = ++m_linkGeneration;
             const QString expected = "soundcloud:" + url.host() + ":" + id;
@@ -420,7 +423,7 @@ void SoundCloud::openLink(const QString &input) {
                 if (generation != m_linkGeneration) return;
                 set("linkBusy", false);
                 const auto item = doc.object().toVariantMap();
-                if (urn(item) != expected) { fail("SoundCloud не нашёл этот ресурс."); return; }
+                if (urn(item) != expected) { fail(sangeTr("SoundCloud не нашёл этот ресурс.")); return; }
                 emit resourceResolved(item);
             }, "GET", {}, true, [this, generation](QString error) {
                 if (generation != m_linkGeneration) return;
@@ -432,10 +435,10 @@ void SoundCloud::openLink(const QString &input) {
     if ((url.scheme() != "https" && url.scheme() != "http") ||
         (host != "soundcloud.com" && host != "www.soundcloud.com" && host != "m.soundcloud.com" && host != "on.soundcloud.com") ||
         !url.userInfo().isEmpty() || (url.port() != -1 && url.port() != 443 && url.port() != 80)) {
-        fail("Укажите ссылку на трек, плейлист, станцию или профиль SoundCloud."); return;
+        fail(sangeTr("Укажите ссылку на трек, плейлист, станцию или профиль SoundCloud.")); return;
     }
     url.setScheme("https"); url.setPort(-1);
-    if (!m_state.value("connected").toBool()) { m_pendingLink = input; fail("Подключите SoundCloud, чтобы открыть ссылку."); return; }
+    if (!m_state.value("connected").toBool()) { m_pendingLink = input; fail(sangeTr("Подключите SoundCloud, чтобы открыть ссылку.")); return; }
     const int generation = ++m_linkGeneration;
     set("linkBusy", true); clearError();
     QUrlQuery query; query.addQueryItem("url", url.toString(QUrl::FullyEncoded));
@@ -444,7 +447,7 @@ void SoundCloud::openLink(const QString &input) {
         set("linkBusy", false);
         const auto item = doc.object().toVariantMap(); const auto id = urn(item);
         if (!id.startsWith("soundcloud:tracks:") && !id.startsWith("soundcloud:users:") && !id.startsWith("soundcloud:playlists:") && !id.startsWith("soundcloud:system-playlists:")) {
-            fail("Эта страница SoundCloud пока не поддерживается. Откройте ссылку на трек, подборку или профиль."); return;
+            fail(sangeTr("Эта страница SoundCloud пока не поддерживается. Откройте ссылку на трек, подборку или профиль.")); return;
         }
         emit resourceResolved(item);
     }, "GET", {}, true, [this, generation](QString error) {
@@ -472,15 +475,15 @@ void SoundCloud::openStation(const QString &id, const QVariantMap &seed) {
         if (generation != m_linkGeneration) return;
         set("linkBusy", false);
         const auto item = doc.object().toVariantMap();
-        if (urn(item) != id) { fail("SoundCloud не вернул станцию."); return; }
+        if (urn(item) != id) { fail(sangeTr("SoundCloud не вернул станцию.")); return; }
         emit resourceResolved(item);
     }, "GET", {}, true, [this, generation, seed](QString error) {
         if (generation != m_linkGeneration) return;
         set("linkBusy", false);
         if (urn(seed).startsWith("soundcloud:tracks:")) {
             emit resourceResolved({{"urn", urn(seed)}, {"preview_type", "station"}, {"seed", seed},
-                {"title", "Подборка SCrip · " + seed.value("title").toString()}, {"artwork_url", seed.value("artwork_url")},
-                {"description", "Станция SoundCloud недоступна. Здесь можно послушать похожие треки."}});
+                {"title", sangeTr("Подборка SCrip · ") + seed.value("title").toString()}, {"artwork_url", seed.value("artwork_url")},
+                {"description", sangeTr("Станция SoundCloud недоступна. Здесь можно послушать похожие треки.")}});
         } else fail(error);
     });
 }

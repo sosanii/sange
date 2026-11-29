@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Sange VERSION 2.2.0 LANGUAGES CXX)
+project(Sange VERSION 2.3.0 LANGUAGES CXX)
 
 if(APPLE)
     if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
@@ -34,7 +34,15 @@ set(executable_options)
 if(ANDROID)
     list(APPEND executable_options MANUAL_FINALIZATION)
 endif()
-qt_add_executable(scrip ${executable_options} src/discordpresence.cpp src/discordpresence.h src/plugins.cpp src/plugins.h src/pluginruntime.cpp src/pluginruntime.h src/pluginmanifest.cpp src/pluginmanifest.h src/main.cpp src/dnsroute.cpp src/dnsroute.h src/languagecontroller.h src/translations_en.inc src/diagnostics.cpp src/diagnostics.h src/linkrouter.cpp src/linkrouter.h src/lyrics.cpp src/lyrics.h src/soundcloud.cpp src/recommendationpreferences.cpp src/soundcloudsocial.cpp src/soundcloud.h src/audioeffects.cpp src/audioeffects.h src/streamcache.cpp src/streamcache.h src/artworknetwork.cpp src/artworknetwork.h src/trackwaveform.cpp src/trackwaveform.h src/textgeometry.cpp src/textgeometry.h)
+set(sange_soundcloud_sources
+    src/soundcloud.cpp
+    src/progressstore.cpp
+    src/progressstore.h
+    src/soundcloudqueue.cpp
+    src/soundcloudaudio.cpp
+    src/soundcloudupdates.cpp
+)
+qt_add_executable(scrip ${executable_options} src/discordpresence.cpp src/discordpresence.h src/plugins.cpp src/plugins.h src/pluginruntime.cpp src/pluginruntime.h src/pluginmanifest.cpp src/pluginmanifest.h src/main.cpp src/dnsroute.cpp src/dnsroute.h src/languagecontroller.h src/translations_en.inc src/diagnostics.cpp src/diagnostics.h src/linkrouter.cpp src/linkrouter.h src/lyrics.cpp src/lyrics.h ${sange_soundcloud_sources} src/recommendationpreferences.cpp src/soundcloudsocial.cpp src/soundcloud.h src/audioeffects.cpp src/audioeffects.h src/streamcache.cpp src/streamcache.h src/artworknetwork.cpp src/artworknetwork.h src/trackwaveform.cpp src/trackwaveform.h src/textgeometry.cpp src/textgeometry.h src/collectionmodel.cpp src/collectionmodel.h)
 set(SCRIP_APP_VERSION "${PROJECT_VERSION}")
 target_compile_definitions(scrip PRIVATE SCRIP_VERSION="${SCRIP_APP_VERSION}")
 set_source_files_properties(qml/DiagnosticsPanel.qml PROPERTIES QT_RESOURCE_ALIAS DiagnosticsPanel.qml)
@@ -68,6 +76,8 @@ set_source_files_properties(qml/TrackSelection.qml PROPERTIES QT_RESOURCE_ALIAS 
 set_source_files_properties(qml/SelectionBar.qml PROPERTIES QT_RESOURCE_ALIAS SelectionBar.qml)
 set_source_files_properties(qml/CollectionTools.qml PROPERTIES QT_RESOURCE_ALIAS CollectionTools.qml)
 set_source_files_properties(qml/QueueActions.qml PROPERTIES QT_RESOURCE_ALIAS QueueActions.qml)
+set_source_files_properties(qml/PlaybackShortcuts.qml PROPERTIES QT_RESOURCE_ALIAS PlaybackShortcuts.qml)
+set_source_files_properties(qml/KeyboardHelp.qml PROPERTIES QT_RESOURCE_ALIAS KeyboardHelp.qml)
 set_source_files_properties(qml/SurfaceButton.qml PROPERTIES QT_RESOURCE_ALIAS SurfaceButton.qml)
 set_source_files_properties(qml/EngagementAction.qml PROPERTIES QT_RESOURCE_ALIAS EngagementAction.qml)
 set_source_files_properties(qml/PeoplePopup.qml PROPERTIES QT_RESOURCE_ALIAS PeoplePopup.qml)
@@ -76,12 +86,17 @@ set_source_files_properties(qml/PlaylistEditor.qml PROPERTIES QT_RESOURCE_ALIAS 
 set_source_files_properties(qml/TrackInformation.qml PROPERTIES QT_RESOURCE_ALIAS TrackInformation.qml)
 set_source_files_properties(qml/TrackProgress.qml PROPERTIES QT_RESOURCE_ALIAS TrackProgress.qml)
 set_source_files_properties(qml/NetworkAccess.qml PROPERTIES QT_RESOURCE_ALIAS NetworkAccess.qml)
+set_source_files_properties(qml/DesktopText.qml PROPERTIES QT_RESOURCE_ALIAS DesktopText.qml)
+set_source_files_properties(qml/DesktopGlyph.qml PROPERTIES QT_RESOURCE_ALIAS DesktopGlyph.qml)
+set_source_files_properties(qml/DesktopTool.qml PROPERTIES QT_RESOURCE_ALIAS DesktopTool.qml)
+set_source_files_properties(qml/QueueInspector.qml PROPERTIES QT_RESOURCE_ALIAS QueueInspector.qml)
+set_source_files_properties(qml/UpdateSettings.qml PROPERTIES QT_RESOURCE_ALIAS UpdateSettings.qml)
 qt_add_qml_module(scrip
     ${qml_scan_options}
     URI SCrip
     VERSION 1.0
     RESOURCES qml/assets/blob.png
-    QML_FILES qml/SwipeDismiss.qml qml/MetadataLabel.qml qml/SheetMotion.qml qml/NetworkAccess.qml qml/DiagnosticsPanel.qml qml/CollectionTools.qml qml/RecommendationPreferences.qml qml/RecommendationNotice.qml qml/TrackInformation.qml qml/TrackProgress.qml qml/AudioSettings.qml qml/PlaybackQuality.qml qml/SelectionInput.qml qml/TrackSelection.qml qml/SelectionBar.qml qml/QueueActions.qml qml/TrackSearchFilters.qml qml/ProfileNavigation.qml qml/ProfileStat.qml qml/SurfaceButton.qml qml/EngagementAction.qml qml/PeoplePopup.qml qml/ProfileExtras.qml qml/PlaylistEditor.qml qml/CommentsPane.qml qml/SmoothWheel.qml qml/PlaylistPopup.qml qml/InteractionFeedback.qml qml/SurfaceTransition.qml ${main_qml} qml/WavePanel.qml qml/Artwork.qml qml/android/RoundedImage.qml qml/android/AndroidGlyph.qml qml/PluginAction.qml qml/PluginManagerView.qml qml/PluginPanels.qml qml/PluginToolsPopup.qml
+    QML_FILES qml/DesktopText.qml qml/DesktopGlyph.qml qml/DesktopTool.qml qml/QueueInspector.qml qml/UpdateSettings.qml qml/PlaybackShortcuts.qml qml/KeyboardHelp.qml qml/SwipeDismiss.qml qml/MetadataLabel.qml qml/SheetMotion.qml qml/NetworkAccess.qml qml/DiagnosticsPanel.qml qml/CollectionTools.qml qml/RecommendationPreferences.qml qml/RecommendationNotice.qml qml/TrackInformation.qml qml/TrackProgress.qml qml/AudioSettings.qml qml/PlaybackQuality.qml qml/SelectionInput.qml qml/TrackSelection.qml qml/SelectionBar.qml qml/QueueActions.qml qml/TrackSearchFilters.qml qml/ProfileNavigation.qml qml/ProfileStat.qml qml/SurfaceButton.qml qml/EngagementAction.qml qml/PeoplePopup.qml qml/ProfileExtras.qml qml/PlaylistEditor.qml qml/CommentsPane.qml qml/SmoothWheel.qml qml/PlaylistPopup.qml qml/InteractionFeedback.qml qml/SurfaceTransition.qml ${main_qml} qml/WavePanel.qml qml/Artwork.qml qml/android/RoundedImage.qml qml/android/AndroidGlyph.qml qml/PluginAction.qml qml/PluginManagerView.qml qml/PluginPanels.qml qml/PluginToolsPopup.qml
 )
 qt_add_shaders(scrip wave_shaders
     PREFIX "/shaders"
@@ -105,7 +120,7 @@ function(scrip_secret_store target)
 endfunction()
 scrip_secret_store(scrip)
 if(ANDROID)
-    target_sources(scrip PRIVATE src/androidmedia.cpp src/androidmedia.h)
+    target_sources(scrip PRIVATE src/androidmedia.cpp src/androidmedia.h src/artworkprocessor.cpp src/artworkprocessor.h)
     target_link_options(scrip PRIVATE "-Wl,-z,max-page-size=16384")
     set(SCRIP_ANDROID_OPENSSL_ROOT "$ENV{SCRIP_ANDROID_OPENSSL_ROOT}" CACHE PATH "Каталог android_openssl для Android")
     set(android_ssl_dir "${SCRIP_ANDROID_OPENSSL_ROOT}/ssl_3/${CMAKE_ANDROID_ARCH_ABI}")
@@ -124,7 +139,7 @@ if(ANDROID)
     endif()
     set_property(TARGET scrip APPEND PROPERTY QT_ANDROID_EXTRA_LIBS "${scrip_avformat}")
     set_target_properties(scrip PROPERTIES QT_ANDROID_PACKAGE_NAME org.scrip.app QT_ANDROID_APP_NAME "Sange"
-        QT_ANDROID_VERSION_CODE 20200 QT_ANDROID_VERSION_NAME "${SCRIP_APP_VERSION}"
+        QT_ANDROID_VERSION_CODE 20300 QT_ANDROID_VERSION_NAME "${SCRIP_APP_VERSION}"
         QT_QML_ROOT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/qml/android"
         QT_ANDROID_MIN_SDK_VERSION 28
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android")
@@ -183,7 +198,12 @@ if(BUILD_TESTING AND NOT ANDROID)
         target_link_libraries(scrip_hls_seek_tests PRIVATE Qt6::Test Qt6::Multimedia)
         add_test(NAME hls_seek COMMAND scrip_hls_seek_tests)
     endif()
-    qt_add_executable(track_details_tests tests/tst_trackdetails.cpp src/trackwaveform.cpp src/trackwaveform.h src/textgeometry.cpp src/textgeometry.h)
+    qt_add_executable(optimization_tests tests/tst_optimization.cpp src/collectionmodel.cpp src/collectionmodel.h src/progressstore.cpp src/progressstore.h src/artworkprocessor.cpp src/artworkprocessor.h src/audioeffects.cpp src/audioeffects.h)
+    target_include_directories(optimization_tests PRIVATE src)
+    target_link_libraries(optimization_tests PRIVATE Qt6::Test Qt6::Quick Qt6::Multimedia)
+    add_test(NAME optimization COMMAND optimization_tests)
+    set_tests_properties(optimization PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    qt_add_executable(track_details_tests tests/tst_trackdetails.cpp src/trackwaveform.cpp src/trackwaveform.h src/textgeometry.cpp src/textgeometry.h src/collectionmodel.cpp src/collectionmodel.h)
     target_include_directories(track_details_tests PRIVATE src)
     target_link_libraries(track_details_tests PRIVATE Qt6::Test Qt6::Quick Qt6::Network)
     add_test(NAME track_details COMMAND track_details_tests)
@@ -207,7 +227,7 @@ if(BUILD_TESTING AND NOT ANDROID)
     target_include_directories(streamcache_tests PRIVATE src)
     target_link_libraries(streamcache_tests PRIVATE Qt6::Test Qt6::Network Qt6::Multimedia)
     add_test(NAME streamcache COMMAND streamcache_tests)
-    qt_add_executable(scrip_tests src/plugins.cpp src/pluginruntime.cpp src/pluginmanifest.cpp tests/tst_soundcloud.cpp src/lyrics.cpp src/lyrics.h src/soundcloud.cpp src/recommendationpreferences.cpp src/soundcloudsocial.cpp src/soundcloud.h src/audioeffects.cpp src/audioeffects.h src/streamcache.cpp src/streamcache.h)
+    qt_add_executable(scrip_tests src/plugins.cpp src/pluginruntime.cpp src/pluginmanifest.cpp tests/tst_soundcloud.cpp src/lyrics.cpp src/lyrics.h ${sange_soundcloud_sources} src/recommendationpreferences.cpp src/soundcloudsocial.cpp src/soundcloud.h src/audioeffects.cpp src/audioeffects.h src/streamcache.cpp src/streamcache.h)
     if(qt_core_type STREQUAL "SHARED_LIBRARY")
         set_target_properties(scrip_tests PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
     endif()
@@ -216,7 +236,7 @@ if(BUILD_TESTING AND NOT ANDROID)
     )
     scrip_secret_store(scrip_tests)
     qt_add_resources(scrip_tests callback_test PREFIX "/" FILES resources/callback.html)
-    target_sources(scrip_tests PRIVATE src/trackwaveform.cpp src/trackwaveform.h src/textgeometry.cpp src/textgeometry.h src/languagecontroller.h)
+    target_sources(scrip_tests PRIVATE src/trackwaveform.cpp src/trackwaveform.h src/textgeometry.cpp src/textgeometry.h src/collectionmodel.cpp src/collectionmodel.h src/languagecontroller.h)
     target_include_directories(scrip_tests PRIVATE src)
     target_link_libraries(scrip_tests PRIVATE Qt6::Test Qt6::Quick Qt6::Network Qt6::Multimedia)
     target_compile_definitions(scrip_tests PRIVATE SCRIP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
@@ -244,7 +264,7 @@ if(BUILD_TESTING AND NOT ANDROID)
     qt_add_resources(plugin_tests android_layout_assets PREFIX "/qt/qml/SCrip" FILES qml/assets/blob.png)
     target_include_directories(plugin_tests PRIVATE src)
     target_compile_definitions(plugin_tests PRIVATE SCRIP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_sources(plugin_tests PRIVATE src/trackwaveform.cpp src/trackwaveform.h src/textgeometry.cpp src/textgeometry.h)
+    target_sources(plugin_tests PRIVATE src/trackwaveform.cpp src/trackwaveform.h src/textgeometry.cpp src/textgeometry.h src/collectionmodel.cpp src/collectionmodel.h)
     target_link_libraries(plugin_tests PRIVATE Qt6::Test Qt6::Quick Qt6::Network)
     add_test(NAME plugins COMMAND plugin_tests)
     # Synthetic touch assertions must receive every move independently of the
@@ -261,7 +281,7 @@ if(BUILD_TESTING AND NOT ANDROID)
     if(qt_core_type STREQUAL "SHARED_LIBRARY")
         set_target_properties(artwork_ui_tests PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
     endif()
-    target_sources(artwork_ui_tests PRIVATE src/trackwaveform.cpp src/trackwaveform.h src/textgeometry.cpp src/textgeometry.h)
+    target_sources(artwork_ui_tests PRIVATE src/trackwaveform.cpp src/trackwaveform.h src/textgeometry.cpp src/textgeometry.h src/collectionmodel.cpp src/collectionmodel.h)
     target_link_libraries(artwork_ui_tests PRIVATE Qt6::QuickTest Qt6::Quick Qt6::Network)
     add_test(NAME artwork_ui COMMAND artwork_ui_tests -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml)
     set_tests_properties(artwork_ui PROPERTIES ENVIRONMENT "QML_NO_TOUCH_COMPRESSION=1;QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

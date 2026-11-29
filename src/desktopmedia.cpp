@@ -10,7 +10,7 @@
 #include <QBuffer>
 #include <QFile>
 QVariantMap DesktopMedia::snapshot() const {
-    const auto state = m_controller->state();
+    const auto state = m_controller->playbackState();
     const auto track = state.value("current").toMap();
     const bool hasTrack = !track.isEmpty();
     QString id = track.value("urn", track.value("id")).toString();
@@ -37,7 +37,7 @@ QVariantMap DesktopMedia::snapshot() const {
 void DesktopMedia::command(const QString &action, qint64 position, const QString &track) {
     const auto s = snapshot();
     if ((action == "next" && s.value("canNext").toBool()) || (action == "previous" && s.value("canPrevious").toBool())) {
-        const bool active = m_controller->state().value("playbackActive").toBool();
+        const bool active = m_controller->playbackState().value("playbackActive").toBool();
         if (action == "next") m_controller->next(); else m_controller->previous();
         if (!active) m_controller->pausePlayback();
     }
@@ -61,7 +61,7 @@ void DesktopMedia::setArtworkNetwork(QNetworkAccessManager *network) {
 }
 void DesktopMedia::updateArtwork() {
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
-    const auto track = m_controller->state().value("current").toMap();
+    const auto track = m_controller->playbackState().value("current").toMap();
     QString source = track.value("artwork_url").toString();
     if (source.isEmpty()) source = track.value("user").toMap().value("avatar_url").toString();
     QUrl url(source);

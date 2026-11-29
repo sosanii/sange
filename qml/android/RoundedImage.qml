@@ -3,7 +3,12 @@ import QtQuick.Effects
 
 Item {
         id: rounded
-        property alias source: picture.source
+        property url source
+        readonly property string sizedSource: {
+            const pixels = Math.ceil(Math.max(width, height) * Screen.devicePixelRatio)
+            const size = pixels <= 100 ? "large" : pixels <= 300 ? "t300x300" : "t500x500"
+            return String(source).replace(/-(large|t300x300|t500x500)\./, "-" + size + ".")
+        }
         property real radius: 16
         property color placeholderInk: "#858589"
         property int fadeDuration: 150
@@ -13,6 +18,7 @@ Item {
         Image {
             id: picture
             anchors.fill: parent
+            source: rounded.sizedSource
             asynchronous: true
             // Ограничиваем декодирование и текстуру физическим размером обложки.
             sourceSize.width: Math.max(1, Math.ceil(width * Screen.devicePixelRatio))

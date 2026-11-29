@@ -47,6 +47,7 @@ private:
     QHash<QString, QStringList> m_children;
     QTimer m_timer;
     QPointer<QNetworkReply> m_background;
+    QHash<QString, QPointer<QNetworkReply>> m_inflight;
     QString m_root;
     QStringList m_roots;
     QStringList m_pending;

@@ -1,5 +1,8 @@
 #pragma once
 #include <QObject>
+#include <QPointer>
+#include <QNetworkReply>
+#include "artworkprocessor.h"
 #include <QTimer>
 #include <QNetworkAccessManager>
 class SoundCloud;
@@ -17,6 +20,8 @@ private:
     SoundCloud *m_soundcloud;
     QNetworkAccessManager *m_network;
     QTimer m_timer;
+    ArtworkProcessor m_artworkProcessor;
+    QPointer<QNetworkReply> m_artworkReply;
     QString m_artworkUrl, m_artworkPath, m_lastState;
     bool m_playbackActive = false, m_publishPending = false;
 };

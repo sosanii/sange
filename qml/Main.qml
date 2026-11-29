@@ -97,6 +97,12 @@ Window {
     readonly property color muted: (dark ? "#aaaaaa" : "#858589")
     property int section: 5
     property int category: 0
+    PlaybackShortcuts {
+        id: playbackShortcuts
+        backend: sc
+        onQueueRequested: app.toggleInspector()
+        onHelpRequested: { app.section = 4; app.settingGroup = 2 }
+    }
     property int settingGroup: 0
     property string query: ""
     readonly property string collectionQuery: collectionTools.query
@@ -155,7 +161,7 @@ Window {
     readonly property int gutter: 24
     readonly property bool showTooltips: prefs.showTooltips
     readonly property int motion: prefs.motion ? prefs.animationMs : 0
-    readonly property string pageTitle: section === 4 && settingGroup === 1 ? qsTr("Плагины") : section === 1 ? (libraryPage === "likes" ? qsTr("Любимые треки") : libraryPage === "history" ? qsTr("Недавно слушали") : qsTr("Лента")) : pages[section]
+    readonly property string pageTitle: section === 4 && settingGroup === 2 ? qsTr("Сочетания клавиш") : section === 4 && settingGroup === 1 ? qsTr("Плагины") : section === 1 ? (libraryPage === "likes" ? qsTr("Любимые треки") : libraryPage === "history" ? qsTr("Недавно слушали") : qsTr("Лента")) : pages[section]
     property bool lastSignedIn: false
     readonly property var pages: [qsTr("Поиск"), qsTr("Любимые треки"), qsTr("Плейлисты"), qsTr("Профиль"), qsTr("Настройки"), qsTr("Главная")]
     readonly property bool compact: width < 1000
@@ -490,86 +496,9 @@ Window {
     Shortcut { sequences: [StandardKey.Find]; onActivated: { searchField.forceActiveFocus(); searchField.selectAll() } }
     Shortcut { sequence: "F11"; onActivated: app.visibility === Window.FullScreen ? app.showNormal() : app.showFullScreen() }
 
-    component Txt: Text {
-        color: app.ink; font.pixelSize: 13; textFormat: Text.PlainText
-        elide: Text.ElideRight; renderType: Text.QtRendering
-    }
-    component Glyph: Canvas {
-        property string name: "music"
-        property color ink: app.ink
-        width: 20; height: 20
-        onNameChanged: requestPaint()
-        onInkChanged: requestPaint()
-        onPaint: {
-            const c = getContext("2d"); c.reset(); c.scale(width / 24, height / 24)
-            c.strokeStyle = ink; c.fillStyle = ink; c.lineWidth = 1.65; c.lineCap = "round"; c.lineJoin = "round"; c.beginPath()
-            switch (name) {
-            case "returnApp": c.rect(3,4,18,16); c.moveTo(13,8); c.lineTo(9,12); c.lineTo(13,16); c.moveTo(9,12); c.lineTo(18,12); break
-            case "pin": c.moveTo(8,3); c.lineTo(16,3); c.moveTo(9,3); c.lineTo(9,10); c.lineTo(6,14); c.lineTo(18,14); c.lineTo(15,10); c.lineTo(15,3); c.moveTo(12,14); c.lineTo(12,22); break
-            case "mini": c.rect(3,4,18,16); c.rect(12,11,7,7); break
-            case "search": c.arc(10,10,6,0,Math.PI*2); c.moveTo(15,15); c.lineTo(21,21); break
-            case "home": c.moveTo(3,11); c.lineTo(12,3); c.lineTo(21,11); c.moveTo(5,10); c.lineTo(5,21); c.lineTo(10,21); c.lineTo(10,14); c.lineTo(14,14); c.lineTo(14,21); c.lineTo(19,21); c.lineTo(19,10); break
-            case "liked": case "heart": c.moveTo(12,21); c.bezierCurveTo(-5,10,5,-2,12,7); c.bezierCurveTo(19,-2,29,10,12,21); if (name === "liked") c.fill(); break
-            case "music": c.moveTo(9,17); c.lineTo(9,5); c.lineTo(20,3); c.lineTo(20,15); c.moveTo(9,8); c.lineTo(20,6); c.moveTo(9,17); c.ellipse(6,18,3,2,0,0,Math.PI*2); c.moveTo(20,15); c.ellipse(17,16,3,2,0,0,Math.PI*2); break
-            case "grid": for(let y=4;y<20;y+=9) for(let x=4;x<20;x+=9) c.rect(x,y,6,6); break
-            case "list": for(let y=6;y<21;y+=6) { c.moveTo(8,y); c.lineTo(21,y); c.moveTo(3,y); c.lineTo(3.2,y) } break
-            case "clock": c.arc(12,12,9,0,Math.PI*2); c.moveTo(12,6); c.lineTo(12,12); c.lineTo(16,14); break
-            case "follow": case "following":
-                c.arc(9,7,3,0,Math.PI*2); c.moveTo(3,20); c.bezierCurveTo(3,12,15,12,15,20);
-                if (name === "following") { c.moveTo(16,13); c.lineTo(18,15); c.lineTo(22,10) }
-                else { c.moveTo(19,10); c.lineTo(19,16); c.moveTo(16,13); c.lineTo(22,13) }
-                break
-            case "profile": c.arc(12,8,3.5,0,Math.PI*2); c.moveTo(4,21); c.bezierCurveTo(4,12,20,12,20,21); break
-            case "settings": for(let y=5;y<22;y+=7) { const x=y===12?15:8; c.moveTo(3,y); c.lineTo(x-2,y); c.moveTo(x+2,y); c.lineTo(21,y); c.moveTo(x+2,y); c.arc(x,y,2,0,Math.PI*2) } break
-            case "play": c.moveTo(8,4); c.lineTo(20,12); c.lineTo(8,20); c.closePath(); c.fill(); return
-            case "pause": c.rect(6,4,4,16); c.rect(14,4,4,16); c.fill(); return
-            case "next": c.moveTo(4,5); c.lineTo(14,12); c.lineTo(4,19); c.closePath(); c.fill(); c.moveTo(16,5); c.lineTo(16,19); break
-            case "previous": c.moveTo(20,5); c.lineTo(10,12); c.lineTo(20,19); c.closePath(); c.fill(); c.moveTo(8,5); c.lineTo(8,19); break
-            case "menu": for (let y = 6; y <= 18; y += 6) { c.moveTo(4,y); c.lineTo(20,y) } break
-            case "comment": c.moveTo(4,4); c.lineTo(20,4); c.lineTo(20,16); c.lineTo(10,16); c.lineTo(5,21); c.lineTo(5,16); c.lineTo(4,16); c.closePath(); break
-            case "plus": c.moveTo(12,5); c.lineTo(12,19); c.moveTo(5,12); c.lineTo(19,12); break
-            case "close": c.moveTo(6,6); c.lineTo(18,18); c.moveTo(6,18); c.lineTo(18,6); break
-            case "volume": c.moveTo(4,9); c.lineTo(8,9); c.lineTo(13,5); c.lineTo(13,19); c.lineTo(8,15); c.lineTo(4,15); c.closePath(); c.moveTo(17,8); c.quadraticCurveTo(22,12,17,16); break
-            case "repeatOne": case "repeatOff": case "repeat":
-                if (name === "repeatOne") { c.moveTo(10,11); c.lineTo(12,9); c.lineTo(12,15); c.moveTo(10,15); c.lineTo(14,15) }
-                if (name === "repeatOff") { c.moveTo(3,3); c.lineTo(21,21) }
-                c.moveTo(5,9); c.lineTo(5,6); c.lineTo(19,6); c.lineTo(19,10); c.moveTo(16,7); c.lineTo(19,10); c.lineTo(22,7); c.moveTo(19,15); c.lineTo(19,18); c.lineTo(5,18); c.lineTo(5,14); c.moveTo(2,17); c.lineTo(5,14); c.lineTo(8,17); break
-            case "shuffle": c.moveTo(3,6); c.bezierCurveTo(12,6,12,18,21,18); c.moveTo(18,15); c.lineTo(21,18); c.lineTo(18,21); c.moveTo(3,18); c.bezierCurveTo(12,18,12,6,21,6); c.moveTo(18,3); c.lineTo(21,6); c.lineTo(18,9); break
-            case "cloud": c.moveTo(6,18); c.bezierCurveTo(-1,18,0,10,6,10); c.bezierCurveTo(6,1,19,1,19,10); c.bezierCurveTo(25,10,25,18,19,18); c.closePath(); break
-            case "back": c.translate(24,0); c.scale(-1,1);
-            case "arrow": c.moveTo(5,12); c.lineTo(19,12); c.moveTo(14,7); c.lineTo(19,12); c.lineTo(14,17); break
-            }
-            c.stroke()
-        }
-    }
-    component Tool: AbstractButton {
-        InteractionFeedback {}
-        id: tool
-        property string symbol: ""
-        property bool active: false
-        property bool primary: false
-        property bool round: false
-        implicitWidth: symbol ? 32 : Math.max(76, toolLabel.implicitWidth + 24)
-        implicitHeight: 30
-        hoverEnabled: true
-        Accessible.name: text
-        opacity: enabled ? 1 : 0.4
-        Behavior on opacity { NumberAnimation { duration: app.motion * 0.6; easing.type: Easing.OutCubic } }
-        scale: down && app.motion > 0 ? 0.965 : 1
-        Behavior on scale { NumberAnimation { duration: app.motion * (tool.down ? 0.25 : 0.65); easing.type: Easing.OutCubic } }
-        background: Rectangle {
-            radius: tool.round ? height / 2 : 7
-            color: tool.primary ? (tool.down ? Qt.darker(app.accent, 1.12) : app.accent)
-                 : tool.down || tool.active ? app.raised : tool.hovered ? app.panel : "transparent"
-            border.color: tool.primary || tool.symbol ? "transparent" : (app.dark ? "#404040" : "#dedbde")
-
-            Behavior on color { ColorAnimation { duration: app.motion / 2 } }
-        }
-        contentItem: Item {
-            Glyph { visible: !!tool.symbol; anchors.centerIn: parent; width: 18; height: 18; name: tool.symbol; ink: tool.primary ? app.foreground(app.accent) : tool.active ? app.accent : app.ink }
-            Txt { id: toolLabel; visible: !tool.symbol; anchors.centerIn: parent; width: Math.min(implicitWidth, tool.width - 16); text: tool.text; color: tool.primary ? app.foreground(app.accent) : app.ink; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter }
-        }
-    }
+    component Txt: DesktopText { host: app }
+    component Glyph: DesktopGlyph { ink: app.ink }
+    component Tool: DesktopTool { host: app }
     component FollowButton: Tool {
         id: followButton
         property var user: ({})
@@ -651,8 +580,9 @@ Window {
                 anchors.fill: parent
                 radius: 12
                 color: "transparent"
-                border.color: app.accent
-                opacity: navItem.visualFocus ? 0.8 : 0
+                border.width: 2
+                border.color: app.ink
+                opacity: navItem.visualFocus ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: app.motion * 0.5 } }
             }
         }
@@ -770,7 +700,7 @@ Window {
             color: (app.dark || app.themed ? app.panel : "#fafafa"); radius: 28
             border.color: (app.dark ? "#252525" : "#eeecef")
 
-            Inspector { anchors.fill: parent; anchors.margins: app.gutter; anchors.topMargin: 20; onDismiss: app.inspectorOpen = false }
+            QueueInspector { host: app; controller: sc; onOptionsRequested: queueOptions.open(); anchors.fill: parent; anchors.margins: app.gutter; anchors.topMargin: 20; onDismiss: app.inspectorOpen = false }
         }
         CommentsPane {
             id: floatingComments
@@ -951,7 +881,7 @@ Window {
                     }
                     }
 
-                    Loader { width: parent.width; active: app.section === 4; visible: active; sourceComponent: app.settingGroup === 1 ? pluginsPage : settingsPage }
+                    Loader { width: parent.width; active: app.section === 4; visible: active; sourceComponent: app.settingGroup === 2 ? keyboardPage : app.settingGroup === 1 ? pluginsPage : settingsPage }
                     PluginPanels { dark: app.dark; ink: app.ink; muted: app.muted;
 
                         width: pageBody.width
@@ -1786,7 +1716,7 @@ Window {
             cacheBuffer: Math.max(cellHeight * 2, height / 2)
             reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
-            model: collectionTools.transformed ? app.filteredCollection : sc.trackModel
+            model: collectionTools.transformed ? collectionTools.filteredModel : sc.trackModel
             property int activeDelegateCount: 0
             function trackTitleAt(index) {
                 const item = itemAtIndex(index)
@@ -1886,7 +1816,7 @@ Window {
             cacheBuffer: Math.max(58 * 4, height / 2)
             reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
-            model: collectionTools.transformed ? app.filteredCollection : sc.trackModel
+            model: collectionTools.transformed ? collectionTools.filteredModel : sc.trackModel
             property int activeDelegateCount: 0
             function lastTrackTitle() {
                 const item = count > 0 ? itemAtIndex(count - 1) : null
@@ -2004,9 +1934,25 @@ Window {
         }
     }
     Component {
+        id: keyboardPage
+        Column {
+            spacing: 18
+            Tool { text: qsTr("‹ Настройки"); onClicked: app.settingGroup = 0 }
+            KeyboardHelp {
+                width: parent.width; host: app
+                bindings: playbackShortcuts.bindings.concat([
+                    {key: "Ctrl+F", label: qsTr("Поиск")},
+                    {key: "F11", label: qsTr("Полноэкранный режим")},
+                    {key: "Ctrl+Shift+M", label: qsTr("Мини-плеер")}
+                ])
+            }
+        }
+    }
+    Component {
         id: settingsPage
         Column {
             spacing: 16
+            SurfaceButton { host: app; text: qsTr("Сочетания клавиш"); onClicked: app.settingGroup = 2 }
             FormBlock {
                 width: parent.width; heading: qsTr("Язык интерфейса")
                 ComboBox {
@@ -2111,15 +2057,7 @@ Window {
             Tool { text: qsTr("Плагины…"); onClicked: { app.pluginMessage = ""; app.settingGroup = 1 } }
             FormBlock {
                 width: parent.width; heading: "Sange"
-                Txt { text: qsTr("Версия ") + Qt.application.version; color: app.muted }
-                Txt { text: app.api.updateError || app.api.updateResult || (app.api.updateAvailable ? qsTr("Доступна версия ") + app.api.latestVersion : qsTr("Проверка ещё не выполнялась")); color: app.api.updateError ? "#a22c39" : app.api.updateAvailable ? app.accent : app.muted; width: parent.width; wrapMode: Text.WordWrap }
-                Txt { visible: !!app.api.updateDownloading; text: app.api.updateTotal > 0 ? (Number(app.api.updateDownloaded / 1048576).toFixed(1) + qsTr(" МБ / ") + Number(app.api.updateTotal / 1048576).toFixed(1) + qsTr(" МБ · ") + Math.floor(100 * app.api.updateDownloaded / app.api.updateTotal) + "%") : (app.api.updateDownloaded + qsTr(" байт скачано")); color: app.muted }
-                ProgressBar { visible: !!app.api.updateDownloading; width: parent.width; indeterminate: !(app.api.updateTotal > 0); from: 0; to: 100; value: app.api.updateTotal > 0 ? 100 * app.api.updateDownloaded / app.api.updateTotal : 0 }
-                Tool { text: qsTr("Проверить обновления"); visible: !app.api.updateChecking && !app.api.updateDownloading && !app.api.updateInstalling && !app.api.updateReady; enabled: !app.api.updateChecking; onClicked: sc.checkForUpdates(true) }
-                Tool { text: qsTr("Скачать обновление"); visible: !!app.api.updateAvailable && !app.api.updateDownloading && !app.api.updateReady && !app.api.updateInstalling; onClicked: sc.downloadUpdate() }
-                Tool { text: qsTr("Отмена"); visible: !!app.api.updateDownloading; onClicked: sc.cancelUpdateDownload() }
-                Tool { text: qsTr("Установить сейчас"); visible: !!app.api.updateReady && !app.api.updateInstalling; onClicked: sc.installUpdate() }
-                Txt { text: qsTr("Независимый клиент SoundCloud"); color: app.muted }
+                UpdateSettings { width: parent.width; host: app; controller: sc }
             }
         }
     }
@@ -2368,179 +2306,13 @@ Window {
         }
     }
     component Avatar: Artwork { radius: Math.min(width, height) * prefs.avatarRoundness / 100 }
-    component Inspector: ColumnLayout {
-        id: inspector
-        signal dismiss()
-        spacing: 16
-        RowLayout {
-            Layout.fillWidth: true
-            Txt { text: qsTr("Сейчас играет"); font.pixelSize: 13; font.weight: Font.DemiBold; Layout.fillWidth: true }
-            Tool { symbol: "close"; text: qsTr("Скрыть панель"); onClicked: inspector.dismiss() }
-        }
-        Rectangle {
-            visible: !!app.api.current.urn && inspector.height >= 480
-            Layout.fillWidth: true; Layout.preferredHeight: Math.min(width, inspector.height * 0.34); radius: app.artworkRadius; color: (app.dark ? "#2b2b2b" : "#f0eef0"); clip: true
-            Glyph { anchors.centerIn: parent; width: 36; height: 36; name: "music"; ink: (app.dark ? "#777777" : "#bbb4bb") }
-            Artwork { radius: app.artworkRadius; anchors.fill: parent; source: app.cover(app.api.current); TapHandler { onTapped: app.openTrack(app.api.current, true) } }
-        }
-        RowLayout {
-            visible: !!app.api.current.urn; Layout.fillWidth: true; spacing: 8
-            ColumnLayout {
-                Layout.fillWidth: true; spacing: 6
-                Txt { Layout.fillWidth: true; text: app.api.current.title || ""; wrapMode: Text.WordWrap; maximumLineCount: 2; font.pixelSize: 18; font.weight: Font.DemiBold; lineHeight: 1.2; TapHandler { onTapped: app.openTrack(app.api.current, true) } }
-                Txt { Layout.fillWidth: true; text: sc.displayArtist(app.api.current) || "SoundCloud"; color: app.muted; font.pixelSize: 12; TapHandler { enabled: !!app.api.current.user?.urn && !sc.hasSeparateArtist(app.api.current); onTapped: app.openProfile(app.api.current.user) } }
-            }
-            LikeButton { track: app.api.current }
-        }
-        Txt { visible: !!app.api.current.genre; Layout.fillWidth: true; text: app.api.current.genre || ""; color: app.muted; font.pixelSize: 11 }
-        Column {
-            visible: !app.api.current.urn; Layout.fillWidth: true; spacing: 12; topPadding: 32; bottomPadding: 32
-            Glyph { anchors.horizontalCenter: parent.horizontalCenter; name: "music"; width: 36; height: 36; ink: (app.dark ? "#777777" : "#b5afb5") }
-            Txt { width: parent.width; text: qsTr("Выберите трек"); wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter; font.pixelSize: 14; font.weight: Font.Medium }
-            Txt { width: parent.width; text: qsTr("Включите трек в медиатеке.\nЗдесь появятся обложка и очередь."); wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter; color: app.muted; font.pixelSize: 12; lineHeight: 1.4 }
-        }
-        Rectangle { Layout.fillWidth: true; height: 1; color: (app.dark ? "#323232" : "#eaeaec") }
-        RowLayout { Layout.fillWidth: true; Txt { text: qsTr("Очередь"); font.weight: Font.DemiBold; Layout.fillWidth: true } Txt { text: sc.queueTracks.length; color: app.muted; font.pixelSize: 11 } Tool { symbol: "menu"; text: qsTr("Действия с очередью"); implicitHeight: 44; implicitWidth: 44; onClicked: queueOptions.open() } }
-        Txt { visible: sc.queueTracks.length === 0; text: qsTr("Добавляйте треки кнопкой +"); color: app.muted; font.pixelSize: 12 }
-        ListView {
-            id: queueList
-            objectName: "queueListView"
-            property int dragFrom: -1
-            property int dragTo: -1
-            property bool removing: false
-            property real dragY: 0
-            property var dragTrack: ({})
-            onDragFromChanged: dragTo = dragFrom
-            Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 64
-            clip: true; model: sc.queueTracks.length; spacing: 4
-            currentIndex: app.api.queueIndex || 0
-            onCurrentIndexChanged: { if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain) }
-            delegate: Rectangle {
-                id: queuedTrack
-                required property int index
-                readonly property var modelData: sc.queueTracks[index] || ({})
-                width: Math.max(0, queueList.width - queueBar.implicitWidth - 4); height: 52; radius: 6
-                color: index === app.api.queueIndex ? app.raised : queueHover.hovered ? app.panel : "transparent"
-
-                opacity: queueList.dragFrom === index ? 0.35 : 1
-                Behavior on color { ColorAnimation { duration: app.motion * 0.6 } }
-                HoverHandler { id: queueHover }
-                Rectangle {
-                    visible: queueList.dragFrom >= 0 && queueList.dragTo === queuedTrack.index
-                    anchors.left: parent.left; anchors.right: parent.right
-                    y: queueList.dragTo > queueList.dragFrom ? parent.height - height : 0
-                    height: 2; color: app.accent
-                }
-                MouseArea {
-                    anchors.fill: parent; acceptedButtons: Qt.RightButton
-                    enabled: !queueList.removing && queueList.dragFrom < 0
-                    onClicked: { queueList.removing = true; removeAnimation.start() }
-                }
-                RowLayout {
-                    anchors.fill: parent; anchors.margins: 6; spacing: 8
-                    Item {
-                        width: 34; height: 34
-                        Artwork { radius: app.artworkRadius; anchors.fill: parent; source: app.cover(queuedTrack.modelData); TapHandler { onTapped: app.openTrack(queuedTrack.modelData) } }
-                        Tool { anchors.fill: parent; symbol: queuedTrack.index === app.api.queueIndex && app.api.playing ? "pause" : "play"; text: qsTr("Слушать"); onClicked: { if (queuedTrack.index === app.api.queueIndex) sc.togglePlayback(); else sc.playQueue(queuedTrack.index) } }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true; spacing: 4
-                        Txt { Layout.fillWidth: true; text: queuedTrack.modelData.title || qsTr("Трек"); font.pixelSize: 12; TapHandler { onTapped: app.openTrack(queuedTrack.modelData) } }
-                        Txt { Layout.fillWidth: true; text: sc.displayArtist(queuedTrack.modelData) || ""; color: app.muted; font.pixelSize: 10 }
-                    }
-                    Item {
-                        id: queueActions
-                        objectName: "queueHandle" + queuedTrack.index
-                        Layout.preferredWidth: 24; Layout.fillHeight: true
-                        property point pointerPosition
-                        function updateTarget() {
-                            const pos = mapToItem(queueList.contentItem, pointerPosition.x, pointerPosition.y)
-                            queueList.dragTo = Math.max(0, Math.min(queueList.count - 1, Math.floor(pos.y / 56)))
-                            const viewportPos = mapToItem(queueList, pointerPosition.x, pointerPosition.y)
-                            queueList.dragY = Math.max(0, Math.min(queueList.height - 52, viewportPos.y - 26))
-                        }
-                        Glyph { anchors.centerIn: parent; width: 16; height: 16; name: "list"; ink: app.ink }
-                        MouseArea {
-                            id: queueDrag
-                            anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton
-                            enabled: !queueList.removing
-                            preventStealing: true
-                            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                            onPressed: function(mouse) {
-                                queueActions.pointerPosition = Qt.point(mouse.x, mouse.y)
-                                queueList.dragTrack = queuedTrack.modelData
-                                const pos = queueActions.mapToItem(queueList, mouse.x, mouse.y)
-                                queueList.dragY = Math.max(0, Math.min(queueList.height - 52, pos.y - 26))
-                                queueList.dragFrom = queuedTrack.index
-                                queueActions.updateTarget()
-                            }
-                            onPositionChanged: function(mouse) {
-                                if (!pressed) return
-                                queueActions.pointerPosition = Qt.point(mouse.x, mouse.y)
-                                queueActions.updateTarget()
-                            }
-                            onReleased: {
-                                const from = queueList.dragFrom, to = queueList.dragTo
-                                queueList.dragFrom = -1
-                                if (from >= 0 && to >= 0) sc.moveQueue(from, to)
-                            }
-                            onCanceled: queueList.dragFrom = -1
-                        }
-                        Timer {
-                            interval: 30; repeat: true; running: queueDrag.pressed
-                            onTriggered: {
-                                const pos = queueActions.mapToItem(queueList, queueActions.pointerPosition.x, queueActions.pointerPosition.y)
-                                if (pos.y < 30) queueList.contentY = Math.max(queueList.originY, queueList.contentY - 8)
-                                else if (pos.y > queueList.height - 30) queueList.contentY = Math.min(Math.max(queueList.originY, queueList.contentHeight - queueList.height), queueList.contentY + 8)
-                                queueActions.updateTarget()
-                            }
-                        }
-                    }
-                }
-                ParallelAnimation {
-                    id: removeAnimation
-                    NumberAnimation { target: queuedTrack; property: "opacity"; to: 0; duration: app.motion; easing.type: Easing.InOutQuad }
-                    NumberAnimation { target: queuedTrack; property: "height"; to: 0; duration: app.motion; easing.type: Easing.InOutQuad }
-                    onFinished: { const index = queuedTrack.index; queueList.removing = false; sc.removeQueue(index) }
-                }
-            }
-            Rectangle {
-                parent: queueList
-                objectName: "queueDragPreview"
-                visible: queueList.dragFrom >= 0
-                z: 10; x: 0; y: queueList.dragY
-                width: Math.max(0, queueList.width - queueBar.implicitWidth - 4); height: 52; radius: 6
-                color: app.raised
-
-                Rectangle {
-                    anchors.fill: parent; radius: parent.radius
-                    color: Qt.alpha(app.accent, 0.12)
-                    border.color: Qt.alpha(app.accent, 0.3)
-                }
-                border.color: app.accent; border.width: 1
-                Behavior on y { enabled: queueList.dragFrom >= 0; NumberAnimation { duration: Math.min(app.motion, 90); easing.type: Easing.OutCubic } }
-                RowLayout {
-                    anchors.fill: parent; anchors.margins: 6; spacing: 8
-                    Artwork { radius: app.artworkRadius; width: 34; height: 34; source: app.cover(queueList.dragTrack) }
-                    ColumnLayout {
-                        Layout.fillWidth: true; spacing: 4
-                        Txt { Layout.fillWidth: true; text: queueList.dragTrack.title || qsTr("Трек"); font.pixelSize: 12 }
-                        Txt { Layout.fillWidth: true; text: sc.displayArtist(queueList.dragTrack) || ""; color: app.muted; font.pixelSize: 10 }
-                    }
-                    Glyph { Layout.preferredWidth: 24; Layout.preferredHeight: 16; name: "list"; ink: app.ink }
-                }
-            }
-            ScrollBar.vertical: ScrollBar { id: queueBar }
-        }
-    }
     Popup {
         id: queuePopup; parent: Overlay.overlay
         x: app.width - width - 28; y: app.height - height - 100
         width: Math.min(340, app.width - 60); height: Math.min(640, app.height - 120)
         padding: 18; focus: true; closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle { color: (app.dark ? app.panel : "#fafafa"); radius: 14; border.color: (app.dark ? "#404040" : "#dadada");  }
-        contentItem: Inspector { onDismiss: queuePopup.close() }
+        contentItem: QueueInspector { host: app; controller: sc; onOptionsRequested: queueOptions.open(); onDismiss: queuePopup.close() }
         opacity: 0; scale: 0.985
         enter: SurfaceTransition { duration: app.motion }
         exit: SurfaceTransition { duration: app.motion; leaving: true }

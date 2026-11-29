@@ -1,3 +1,4 @@
+#include "backendmessages.h"
 #include "pluginruntime.h"
 #include "plugins.h"
 #include <QCoreApplication>
@@ -93,7 +94,7 @@ void PluginRuntime::sync() {
             if (!item || component->isError()) {
                 sdk->deactivate();
                 delete object;
-                m_plugins->runtimeError(id, component->isError() ? component->errorString() : "Корень QML-плагина должен быть Item.");
+                m_plugins->runtimeError(id, component->isError() ? component->errorString() : sangeTr("Корень QML-плагина должен быть Item."));
                 return;
             }
             m_instances[key].item = item;

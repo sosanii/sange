@@ -1,3 +1,4 @@
+#include "backendmessages.h"
 #include "trackmetadata.h"
 #include "discordpresence.h"
 
@@ -82,7 +83,7 @@ DiscordPresence::DiscordPresence(QObject *parent) : QObject(parent)
         if (!m_ready) return;
         m_ready = false;
         m_sent = false;
-        setStatus("Discord отключён. Ожидание подключения…");
+        setStatus(sangeTr("Discord отключён. Ожидание подключения…"));
         if (configured()) m_retry.start();
     });
     connect(qApp, &QCoreApplication::aboutToQuit, this, &DiscordPresence::close);
@@ -145,9 +146,9 @@ void DiscordPresence::restart()
 {
     close();
     m_rejected = false;
-    if (!available()) { setStatus("Discord RPC доступен на Linux, Windows и macOS"); return; }
-    if (!m_enabled) { setStatus("Выключено"); return; }
-    if (!configured()) { setStatus("Укажите Application ID приложения Sange в Discord"); return; }
+    if (!available()) { setStatus(sangeTr("Discord RPC доступен на Linux, Windows и macOS")); return; }
+    if (!m_enabled) { setStatus(sangeTr("Выключено")); return; }
+    if (!configured()) { setStatus(sangeTr("Укажите Application ID приложения Sange в Discord")); return; }
     m_endpoints.clear();
 #ifdef Q_OS_WIN
     for (int i = 0; i < 10; ++i) m_endpoints << QString("discord-ipc-%1").arg(i);
@@ -177,11 +178,11 @@ void DiscordPresence::connectNext()
     m_input.clear();
     m_sent = false;
     if (m_endpoint >= m_endpoints.size()) {
-        setStatus("Ожидание настольного Discord…");
+        setStatus(sangeTr("Ожидание настольного Discord…"));
         m_retry.start();
         return;
     }
-    setStatus("Подключение к Discord…");
+    setStatus(sangeTr("Подключение к Discord…"));
     m_socket.connectToServer(m_endpoints.at(m_endpoint++));
     if (m_socket.state() != QLocalSocket::UnconnectedState) m_timeout.start();
 }
@@ -201,14 +202,14 @@ void DiscordPresence::readFrames()
     while (m_input.size() >= 8) {
         const auto opcode = qFromLittleEndian<quint32>(m_input.constData());
         const auto length = qFromLittleEndian<quint32>(m_input.constData() + 4);
-        if (length > 1024 * 1024) { close(); setStatus("Некорректный ответ Discord"); m_retry.start(); return; }
+        if (length > 1024 * 1024) { close(); setStatus(sangeTr("Некорректный ответ Discord")); m_retry.start(); return; }
         if (m_input.size() < 8 + qsizetype(length)) return;
         const auto payload = m_input.mid(8, length);
         m_input.remove(0, 8 + length);
         if (opcode == 3) { send(4, payload); continue; }
         if (opcode == 2) {
             close();
-            setStatus("Discord закрыл подключение. Повторная попытка…");
+            setStatus(sangeTr("Discord закрыл подключение. Повторная попытка…"));
             m_retry.start();
             return;
         }
@@ -217,7 +218,7 @@ void DiscordPresence::readFrames()
         if (message.value("evt") == "ERROR") {
             close();
             m_rejected = true;
-            setStatus("Discord отклонил RPC. Проверьте Application ID и включите интеграцию заново.");
+            setStatus(sangeTr("Discord отклонил RPC. Проверьте Application ID и включите интеграцию заново."));
             return;
         }
         if (message.value("cmd") == "SET_ACTIVITY") {
@@ -231,7 +232,7 @@ void DiscordPresence::readFrames()
         if (message.value("evt") == "READY" && !m_ready) {
             m_timeout.stop();
             m_ready = true;
-            setStatus("Подключено к Discord");
+            setStatus(sangeTr("Подключено к Discord"));
             publish();
         }
     }
@@ -244,9 +245,9 @@ QJsonValue DiscordPresence::activity(const QVariantMap &state, qint64 nowSeconds
     const bool buffering = state.value("buffering").toBool();
     const bool playing = state.value("playing").toBool() && !buffering;
     auto artist = TrackMetadata::displayArtist(track);
-    if (artist.isEmpty()) artist = "Неизвестный исполнитель";
+    if (artist.isEmpty()) artist = sangeTr("Неизвестный исполнитель");
     auto title = track.value("title").toString().trimmed();
-    if (title.isEmpty()) title = "Без названия";
+    if (title.isEmpty()) title = sangeTr("Без названия");
     auto duration = state.value("duration").toLongLong();
     if (duration <= 0) duration = qMax(qint64(0), track.value("duration").toLongLong());
     auto position = qMax(qint64(0), state.value("position").toLongLong());
@@ -254,7 +255,7 @@ QJsonValue DiscordPresence::activity(const QVariantMap &state, qint64 nowSeconds
     QString prefix;
     if (!playing) {
         const auto time = playbackTime(position) + (duration > 0 ? " / " + playbackTime(duration) : QString());
-        prefix = (buffering ? "Загрузка · " : "Пауза · ") + time + " · ";
+        prefix = (buffering ? sangeTr("Загрузка · ") : sangeTr("Пауза · ")) + time + " · ";
     }
     const QString branding = " · Sange";
     const auto subtitle = prefix + clipped(artist, 128 - (prefix + branding).toUtf8().size()) + branding;
@@ -289,8 +290,8 @@ QJsonValue DiscordPresence::activity(const QVariantMap &state, qint64 nowSeconds
     }
     result.insert("assets", assets);
     QJsonArray buttons;
-    if (hasTrackLink) buttons.append(QJsonObject{{"label", "Слушать в SoundCloud"}, {"url", link}});
-    buttons.append(QJsonObject{{"label", "Скачать Sange · GitHub"}, {"url", "https://github.com/sykia/sange/releases/latest"}});
+    if (hasTrackLink) buttons.append(QJsonObject{{"label", sangeTr("Слушать в SoundCloud")}, {"url", link}});
+    buttons.append(QJsonObject{{"label", sangeTr("Скачать Sange · GitHub")}, {"url", "https://github.com/sykia/sange/releases/latest"}});
     result.insert("buttons", buttons);
     return result;
 }

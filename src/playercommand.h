@@ -1,4 +1,5 @@
 #pragma once
+#include "backendmessages.h"
 #include "soundcloud.h"
 #include "plugins.h"
 
@@ -14,24 +15,24 @@ inline auto playerCommandHandler(SoundCloud &soundcloud) {
             qint64 target = 0;
             if (!Plugins::relativeSeekTarget(soundcloud.position(), soundcloud.duration(),
                                              args["offsetMs"].toInteger(), soundcloud.seekable(), &target))
-                return "Перемотка недоступна или позиция трека некорректна.";
+                return sangeTr("Перемотка недоступна или позиция трека некорректна.");
             soundcloud.seek(target);
             return {};
         }
-        if (track.isEmpty()) return "Нет текущего трека.";
+        if (track.isEmpty()) return sangeTr("Нет текущего трека.");
         if (command == "player.pause") soundcloud.pausePlayback();
         else if (command == "player.resume") soundcloud.resumePlayback();
         else if (command == "player.next") {
-            if (!soundcloud.canGoNext()) return "Нет следующего трека.";
+            if (!soundcloud.canGoNext()) return sangeTr("Нет следующего трека.");
             soundcloud.next();
         } else if (command == "player.previous") {
-            if (!soundcloud.canGoPrevious()) return "Нет предыдущего трека.";
+            if (!soundcloud.canGoPrevious()) return sangeTr("Нет предыдущего трека.");
             soundcloud.previous();
         }
         else if (command == "player.seek") {
-            if (!soundcloud.seekable() || soundcloud.duration() <= 0) return "Перемотка недоступна.";
+            if (!soundcloud.seekable() || soundcloud.duration() <= 0) return sangeTr("Перемотка недоступна.");
             soundcloud.seek(qMin(args["positionMs"].toInteger(), soundcloud.duration()));
-        } else return "Неизвестная команда плеера.";
+        } else return sangeTr("Неизвестная команда плеера.");
         return {};
     };
 }

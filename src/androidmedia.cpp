@@ -51,6 +51,9 @@ void restoreTrack(JNIEnv *env, jclass, jstring json, jlong position) {
 AndroidMedia::AndroidMedia(SoundCloud *soundcloud, ArtworkNetworkFactory *artwork, QObject *parent)
     : QObject(parent), m_soundcloud(soundcloud), m_network(artwork->create(this)) {
     controller = soundcloud;
+    connect(&m_artworkProcessor, &ArtworkProcessor::ready, this, [this](const QString &path) {
+        m_artworkPath = path; publish();
+    });
     QJniEnvironment env;
     if (!env.registerNativeMethods("org/scrip/app/MediaBridge", {{"nativeAction", "(IJ)V", reinterpret_cast<void *>(mediaAction)},
         {"nativeRestore", "(Ljava/lang/String;J)V", reinterpret_cast<void *>(restoreTrack)}}))
@@ -61,7 +64,7 @@ AndroidMedia::AndroidMedia(SoundCloud *soundcloud, ArtworkNetworkFactory *artwor
         QNativeInterface::QAndroidApplication::context().object());
     // Позиция обновляется не чаще раза в секунду; кнопки и смена трека — сразу.
     connect(soundcloud, &SoundCloud::catalogChanged, this, [this] {
-        const auto s = m_soundcloud->state();
+        const auto s = m_soundcloud->playbackState();
         const bool active = s.value("playbackActive").toBool();
         if (active && !m_playbackActive)
             QJniObject::callStaticMethod<void>("org/scrip/app/MediaBridge", "preparePlayback", "()V");
@@ -84,7 +87,7 @@ AndroidMedia::~AndroidMedia() {
     controller.clear();
 }
 void AndroidMedia::publish() {
-    const auto state = m_soundcloud->state();
+    const auto state = m_soundcloud->playbackState();
     if (state.value("playbackActive").toBool()) {
         if (!m_timer.isActive()) m_timer.start();
     } else {
@@ -96,21 +99,24 @@ void AndroidMedia::publish() {
     if (artwork.isEmpty()) artwork = user.value("avatar_url").toString();
     artwork.replace("-large.", "-t300x300.");
     if (artwork != m_artworkUrl) {
+        m_artworkProcessor.cancel();
+        if (m_artworkReply) { m_artworkReply->abort(); m_artworkReply = nullptr; }
         m_artworkUrl = artwork; m_artworkPath.clear();
         if (QUrl(artwork).scheme() == "https") {
             auto *reply = m_network->get(QNetworkRequest(QUrl(artwork)));
-            connect(reply, &QNetworkReply::finished, this, [this, reply, artwork] {
+            m_artworkReply = reply;
+            reply->setReadBufferSize(2 * 1024 * 1024 + 1);
+            auto bytes = std::make_shared<QByteArray>();
+            connect(reply, &QNetworkReply::readyRead, reply, [reply, bytes] {
+                bytes->append(reply->read(2 * 1024 * 1024 + 1 - bytes->size()));
+                if (bytes->size() > 2 * 1024 * 1024) reply->abort();
+            });
+            connect(reply, &QNetworkReply::finished, this, [this, reply, artwork, bytes] {
                 reply->deleteLater();
                 if (artwork != m_artworkUrl || reply->error() != QNetworkReply::NoError) return;
-                const auto image = QImage::fromData(reply->readAll());
-                if (image.isNull()) return;
-                const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/widget";
-                QDir().mkpath(dir);
-                // Один файл: изображения предыдущих треков не накапливаются.
-                QSaveFile file(dir + "/cover.png");
-                if (file.open(QIODevice::WriteOnly) && image.scaled(256, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation).save(&file, "PNG") && file.commit()) {
-                    m_artworkPath = file.fileName(); publish();
-                }
+                bytes->append(reply->read(2 * 1024 * 1024 + 1 - bytes->size()));
+                const QString path = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/widget/cover.png";
+                m_artworkProcessor.process(*bytes, path);
             });
         }
     }

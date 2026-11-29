@@ -1,3 +1,4 @@
+#include "backendmessages.h"
 #include "secretstore.h"
 #include <QFile>
 #include <QFileInfo>
@@ -172,16 +173,16 @@ std::shared_ptr<SecretStore> systemSecretStore() { return std::make_shared<Platf
 QString AuthStorage::errorMessage() {
     QString help;
 #if defined(Q_OS_WIN)
-    help = QStringLiteral("Проверьте доступ к профилю Windows.");
+    help = sangeTr("Проверьте доступ к профилю Windows.");
 #elif defined(Q_OS_ANDROID)
-    help = QStringLiteral("Проверьте доступность Android Keystore и свободное место.");
+    help = sangeTr("Проверьте доступность Android Keystore и свободное место.");
 #elif defined(Q_OS_MACOS)
-    help = QStringLiteral("Разблокируйте связку ключей macOS и разрешите Sange доступ к ней.");
+    help = sangeTr("Разблокируйте связку ключей macOS и разрешите Sange доступ к ней.");
 #else
-    help = QStringLiteral("Запустите и разблокируйте Secret Service (например, GNOME Keyring или совместимый KWallet).");
+    help = sangeTr("Запустите и разблокируйте Secret Service (например, GNOME Keyring или совместимый KWallet).");
 #endif
-    return QStringLiteral("Защищённое хранилище авторизации недоступно или операция не завершена. ") + help
-        + QStringLiteral(" Затем перезапустите Sange. Токены не сохраняются открытым текстом; старые файлы сохраняются до подтверждения переноса.");
+    return sangeTr("Защищённое хранилище авторизации недоступно или операция не завершена. ") + help
+        + sangeTr(" Затем перезапустите Sange. Токены не сохраняются открытым текстом; старые файлы сохраняются до подтверждения переноса.");
 }
 bool AuthStorage::save(const QString &key, const QJsonObject &value) {
     const auto bytes = QJsonDocument(value).toJson(QJsonDocument::Compact);

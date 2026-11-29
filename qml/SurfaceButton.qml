@@ -12,6 +12,15 @@ Button {
     implicitHeight: mobile ? 44 : 36
     implicitWidth: Math.max(mobile ? 44 : 36, label.implicitWidth + 28)
     leftPadding: 14; rightPadding: 14
+    focusPolicy: Qt.StrongFocus
+    Rectangle {
+        objectName: "keyboardFocusRing"
+        anchors.fill: parent; anchors.margins: 2
+        z: 100
+        radius: 8; color: "transparent"
+        border.width: 2; border.color: control.primary ? control.host.foreground(control.host.accent) : control.host.ink
+        visible: control.visualFocus
+    }
     hoverEnabled: true
     Accessible.name: text
     opacity: enabled ? 1 : 0.45

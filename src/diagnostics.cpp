@@ -1,3 +1,4 @@
+#include "backendmessages.h"
 #include "diagnostics.h"
 #include <QClipboard>
 #include <QDateTime>
@@ -172,9 +173,9 @@ QString Diagnostics::report() const {
 }
 void Diagnostics::setStatus(const QString &value) { m_status = value; emit statusChanged(); }
 void Diagnostics::copyReport() {
-    if (!m_storageReady) { setStatus(QStringLiteral("Не удалось открыть хранилище логов. Проверьте свободное место и права доступа.")); return; }
+    if (!m_storageReady) { setStatus(sangeTr("Не удалось открыть хранилище логов. Проверьте свободное место и права доступа.")); return; }
     QGuiApplication::clipboard()->setText(report());
-    setStatus(QStringLiteral("Лог скопирован. Вставьте его в отчёт на GitHub и опишите, что произошло."));
+    setStatus(sangeTr("Лог скопирован. Вставьте его в отчёт на GitHub и опишите, что произошло."));
 }
 void Diagnostics::openIssue() {
     QUrl url("https://github.com/sykia/sange/issues/new");
@@ -183,5 +184,5 @@ void Diagnostics::openIssue() {
     query.addQueryItem("body", "## What happened?\n\nDescribe the problem and the steps to reproduce it.\n\n## Expected behavior\n\n\n## Environment\n\n"
                        + environmentSummary() + "\n## Diagnostic log\n\nCopy the latest log from Settings, review it for personal information, and paste it below.\n\n```text\n\n```\n");
     url.setQuery(query);
-    if (!QDesktopServices::openUrl(url)) setStatus(QStringLiteral("Не удалось открыть браузер. Адрес: github.com/sykia/sange/issues"));
+    if (!QDesktopServices::openUrl(url)) setStatus(sangeTr("Не удалось открыть браузер. Адрес: github.com/sykia/sange/issues"));
 }

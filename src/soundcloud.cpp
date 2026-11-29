@@ -1,5 +1,5 @@
+#include "backendmessages.h"
 #include "soundcloud.h"
-#include <QSysInfo>
 #include "recommendations.h"
 #include <QRegularExpression>
 #include <utility>
@@ -32,8 +32,6 @@
 #include <QStandardPaths>
 #include <QTcpSocket>
 #include <QUrlQuery>
-#include <QVersionNumber>
-#include <QProcess>
 #include <QDebug>
 #include <QScopeGuard>
 #include <cstdio>
@@ -44,10 +42,6 @@
 #endif
 #include <QMediaDevices>
 #include <QAudioDevice>
-#ifdef Q_OS_ANDROID
-#include <QJniObject>
-#include <QtCore/qcoreapplication_platform.h>
-#endif
 
 #ifdef Q_OS_LINUX
 struct SoundCloudStorageCompletion {
@@ -60,7 +54,7 @@ struct SoundCloudStorageCompletion {
 #endif
 
 namespace {
-const QString countryBlockMessage = QStringLiteral("SoundCloud недоступен из вашей страны. Попробуйте подключение через сервер Sange.");
+QString countryBlockMessage() { return sangeTr("SoundCloud недоступен из вашей страны. Попробуйте подключение через сервер Sange."); }
 bool countryBlockedReply(QNetworkReply *reply) {
     return reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 403
         && reply->peek(4096).contains("configured to block access from your country");
@@ -73,20 +67,6 @@ QJsonObject readProgress() {
     QFile file(progressPath());
     if (!file.open(QIODevice::ReadOnly) || file.size() > 4096) return {};
     return QJsonDocument::fromJson(file.readAll()).object();
-}
-void writeProgress(const QVariantMap &position, const QString &mode) {
-    auto data = readProgress();
-    const auto record = QJsonObject::fromVariantMap(position);
-    const bool wave = mode == "library" || mode == "discovery";
-    if (data.value("current") == record && (!wave || data.value(mode) == record)) return;
-    data["current"] = record;
-    if (wave) data[mode] = record;
-    const auto path = progressPath();
-    if (!QDir().mkpath(QFileInfo(path).absolutePath())) return;
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) return;
-    const auto bytes = QJsonDocument(data).toJson(QJsonDocument::Compact);
-    if (file.write(bytes) == bytes.size()) file.commit();
 }
 qint64 wavePosition(const QVariantMap &snapshot, const QString &mode) {
     const auto checkpoint = readProgress().value(mode).toObject().toVariantMap();
@@ -112,13 +92,14 @@ QByteArray callbackPage(bool valid, bool receivedCode, const QString &retryToken
         return html;
     }();
     auto html = page;
+    html.replace("PAGE_LANGUAGE", QCoreApplication::translate("Backend", "ru").toUtf8());
     html.replace("RETRY_ACTION", retryToken.isEmpty() ? QByteArray{} :
-        ("<p class=retry><a href='/retry?token=" + retryToken.toUtf8() + "'>Повторить вход</a></p>"));
+        ("<p class=retry><a href='/retry?token=" + retryToken.toUtf8() + sangeTr("'>Повторить вход</a></p>").toUtf8()));
     if (!valid)
-        return html.replace("PAGE_TITLE", "Начните вход в Sange").replace("PAGE_MESSAGE", "Откройте приложение и нажмите «Войти в SoundCloud».");
+        return html.replace("PAGE_TITLE", sangeTr("Начните вход в Sange").toUtf8()).replace("PAGE_MESSAGE", sangeTr("Откройте приложение и нажмите «Войти в SoundCloud».").toUtf8());
     if (!receivedCode)
-        return html.replace("PAGE_TITLE", "Вход не завершён").replace("PAGE_MESSAGE", "Нажмите «Повторить вход», чтобы начать заново в этой вкладке.");
-    return html.replace("PAGE_TITLE", "Вернитесь в Sange").replace("PAGE_MESSAGE", "Аккаунт SoundCloud подключён. Эту вкладку можно закрыть.");
+        return html.replace("PAGE_TITLE", sangeTr("Вход не завершён").toUtf8()).replace("PAGE_MESSAGE", sangeTr("Нажмите «Повторить вход», чтобы начать заново в этой вкладке.").toUtf8());
+    return html.replace("PAGE_TITLE", sangeTr("Вернитесь в Sange").toUtf8()).replace("PAGE_MESSAGE", sangeTr("Аккаунт SoundCloud подключён. Эту вкладку можно закрыть.").toUtf8());
 }
 QString nonce() {
     QByteArray bytes(32, Qt::Uninitialized);
@@ -164,6 +145,12 @@ void TrackModel::update(const QVariantList &items) {
     }
 }
 
+void TrackModel::append(const QVariantList &items) {
+    if (items.isEmpty()) return;
+    beginInsertRows({}, m_items.size(), m_items.size() + items.size() - 1);
+    m_items.append(items); endInsertRows();
+}
+
 bool TrackModel::moveItem(int from, int to) {
     if (from < 0 || to < 0 || from >= m_items.size() || to >= m_items.size() || from == to) return false;
     if (!beginMoveRows({}, from, from, {}, to > from ? to + 1 : to)) return false;
@@ -202,10 +189,10 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
     m_configPath = dir + "/soundcloud.json";
     m_sessionPath = dir + "/session.json";
     m_state = {{"relayEnabled", QSettings().value("network/apiRelay", false).toBool()}, {"configured", false}, {"connected", false}, {"signedIn", false}, {"busy", false},
-        {"home", QVariantList{}}, {"homeBusy", false}, {"homeError", ""}, {"authBusy", false}, {"error", ""}, {"status", "Подключите SoundCloud"}, {"tracks", QVariantList{}},
+        {"home", QVariantList{}}, {"homeBusy", false}, {"homeError", ""}, {"authBusy", false}, {"error", ""}, {"status", sangeTr("Подключите SoundCloud")}, {"tracks", QVariantList{}},
         {"queue", QVariantList{}}, {"profile", QVariantMap{}}, {"current", QVariantMap{}}, {"restoreCleared", false},
         {"playing", false}, {"playbackActive", false}, {"position", 0}, {"duration", 0}, {"hasMore", false},
-        {"heading", "Откройте свою музыку"}, {"configPath", m_configPath}, {"repeat", false}, {"repeatMode", 0}, {"shuffle", false}, {"crossfade", false}, {"waveMode", ""}, {"waveBusy", false}, {"waveError", ""},
+        {"heading", sangeTr("Откройте свою музыку")}, {"configPath", m_configPath}, {"repeat", false}, {"repeatMode", 0}, {"shuffle", false}, {"crossfade", false}, {"waveMode", ""}, {"waveBusy", false}, {"waveError", ""},
         {"updateChecking", false}, {"updateAvailable", false}, {"updateError", ""}, {"updateResult", ""}, {"updateManual", false}};
 #ifdef Q_OS_LINUX
     m_storageRetryTimer.setSingleShot(true);
@@ -240,7 +227,11 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
 #endif
     m_volumeSaveTimer.setSingleShot(true); m_volumeSaveTimer.setInterval(250);
     connect(&m_volumeSaveTimer, &QTimer::timeout, this, [this] { QSettings().setValue("player/volume", volumeLevel()); });
-    m_saveTimer.setInterval(1000);
+    if (auto *gui = qobject_cast<QGuiApplication *>(qApp))
+        connect(gui, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state != Qt::ApplicationActive) savePlaybackPosition();
+        });
+    m_saveTimer.setInterval(15000);
     connect(&m_saveTimer, &QTimer::timeout, this, &SoundCloud::savePlaybackPosition);
     m_player.setAudioOutput(&m_audio);
     m_sparePlayer.setAudioOutput(&m_preloadAudio);
@@ -332,13 +323,20 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
         emit spectrumChanged();
         emit waveAudioChanged();
     });
+    for (auto *effects : {&m_playerEffects, &m_spareEffects}) {
+        connect(effects, &AudioEffects::failed, this, [this](const QString &error) {
+            if (!m_equalizerEnabled) return;
+            setEqualizerEnabled(false); m_equalizerError = error; emit soundControlsChanged();
+        });
+        connect(effects, &AudioEffects::spectrumReady, this, [this, effects](const QVariantList &bins) {
+            if (m_trackVisualActive && effects == (m_activePlayer == &m_player ? &m_playerEffects : &m_spareEffects)) m_spectrumTarget = bins;
+        });
+    }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    connect(&m_waveOutput, &QAudioBufferOutput::audioBufferReceived, this, [this](const QAudioBuffer &buffer) {
-        processAudio(&m_player, buffer);
-    });
-    connect(&m_waveSpareOutput, &QAudioBufferOutput::audioBufferReceived, this, [this](const QAudioBuffer &buffer) {
-        processAudio(&m_sparePlayer, buffer);
-    });
+    connect(&m_waveOutput, &QAudioBufferOutput::audioBufferReceived, &m_playerEffects,
+            [this](const QAudioBuffer &buffer) { m_playerEffects.enqueue(buffer); }, Qt::DirectConnection);
+    connect(&m_waveSpareOutput, &QAudioBufferOutput::audioBufferReceived, &m_spareEffects,
+            [this](const QAudioBuffer &buffer) { m_spareEffects.enqueue(buffer); }, Qt::DirectConnection);
 #endif
     QList<QMediaPlayer *> players{&m_player, &m_sparePlayer};
     for (auto *media : players) {
@@ -348,6 +346,7 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
         connect(media, &QMediaPlayer::playbackStateChanged, this, [this, media](QMediaPlayer::PlaybackState state) {
             if (state != QMediaPlayer::PlayingState)
                 (media == &m_player ? m_playerEffects : m_spareEffects).clear();
+            updateAudioRouting();
         });
         connect(media, &QMediaPlayer::sourceChanged, this, [this, media] {
             if (media == m_activePlayer && m_controlsTrack.isEmpty()) updateAudioRouting();
@@ -471,7 +470,7 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
     connect(this, &SoundCloud::signedInChanged, this, &SoundCloud::tryRestoreAndroidTrack);
     connect(&m_callback, &QTcpServer::newConnection, this, &SoundCloud::callbackConnection);
     m_loginTimeout.setSingleShot(true); m_loginTimeout.setInterval(600000);
-    connect(&m_loginTimeout, &QTimer::timeout, this, [this] { cancelLogin(); fail("Время ожидания входа истекло. Попробуйте снова."); });
+    connect(&m_loginTimeout, &QTimer::timeout, this, [this] { cancelLogin(); fail(sangeTr("Время ожидания входа истекло. Попробуйте снова.")); });
     QTimer::singleShot(0, this, [this, network] {
         if (!network) checkForUpdates(false);
 #if !defined(Q_OS_LINUX)
@@ -486,6 +485,7 @@ SoundCloud::~SoundCloud() {
         m_volumeSaveTimer.stop(); QSettings().setValue("player/volume", volumeLevel());
     }
     savePlayback();
+    m_progressStore.flush();
 #ifdef Q_OS_LINUX
     if (m_storageCompletion) {
         std::lock_guard lock(m_storageCompletion->mutex);
@@ -645,7 +645,11 @@ void SoundCloud::set(const QString &key, const QVariant &input) {
         loadRecommendationPreferences(key == "profile" ? urn(value.toMap()) : QString{});
     }
     if (key == "current") value = withLikeState(value.toMap());
-    else if (key == "tracks" || key == "queue" || key == "playlistTracks") value = withLikeStates(value.toList());
+    else if (key == "tracks" && m_collectionAppendOffset >= 0) {
+        auto rows = value.toList();
+        for (int i = m_collectionAppendOffset; i < rows.size(); ++i) rows[i] = withLikeState(rows[i].toMap());
+        value = rows;
+    } else if (key == "tracks" || key == "queue" || key == "playlistTracks") value = withLikeStates(value.toList());
     else if (key == "home") {
         auto shelves = value.toList();
         for (auto &entry : shelves) {
@@ -657,8 +661,9 @@ void SoundCloud::set(const QString &key, const QVariant &input) {
     // playback. Legacy and partial objects without the field remain compatible.
     if (key == "tracks" || key == "playlistTracks") {
         QHash<QString, QVariant> credits;
-        for (const auto &entry : value.toList()) {
-            const auto track = entry.toMap();
+        const auto creditRows = value.toList();
+        for (int i = key == "tracks" && m_collectionAppendOffset >= 0 ? m_collectionAppendOffset : 0; i < creditRows.size(); ++i) {
+            const auto track = creditRows[i].toMap();
             if (track.contains("metadata_artist") && !urn(track).isEmpty())
                 credits.insert(urn(track), track.value("metadata_artist"));
         }
@@ -681,7 +686,7 @@ void SoundCloud::set(const QString &key, const QVariant &input) {
     m_state[key] = value;
     if (key == "playbackActive") {
         if (value.toBool()) m_saveTimer.start();
-        else m_saveTimer.stop();
+        else { m_saveTimer.stop(); savePlaybackPosition(); }
     }
     if (key == "current" && !urn(m_commentTrack).isEmpty() && urn(value.toMap()) == urn(m_commentTrack)) setCommentTrack(value.toMap());
     if (key == "current") {
@@ -693,7 +698,13 @@ void SoundCloud::set(const QString &key, const QVariant &input) {
         emit soundControlsChanged();
     }
     if (key == "queue" && m_queueIds != m_undoAfterIds) set("queueUndoAvailable", false);
-    if (key == "tracks") m_trackModel.update(collectionTracks());
+    if (key == "tracks") {
+        if (m_collectionAppendOffset >= 0) {
+            const auto added = value.toList().mid(m_collectionAppendOffset);
+            m_trackModel.append(m_lastPath.startsWith("/tracks?") ? added : visibleTracks(added));
+        }
+        else m_trackModel.update(collectionTracks());
+    }
     if (key == "tracks") emit collectionTracksChanged();
     else if (key == "playlistTracks") emit playlistRowsChanged();
     else if (key == "queue") emit queueTracksChanged();
@@ -708,8 +719,8 @@ void SoundCloud::set(const QString &key, const QVariant &input) {
         QTimer::singleShot(0, this, [this, link] { openLink(link); });
     }
 }
-void SoundCloud::fail(const QString &message) { set("countryBlockError", message == countryBlockMessage); qWarning().noquote() << "SoundCloud operation failed:" << message; set("error", message); }
-void SoundCloud::clearError() { set("countryBlockError", false); set("error", ""); }
+void SoundCloud::fail(const QString &message) { set("countryBlockError", message == countryBlockMessage()); qWarning().noquote() << "SoundCloud operation failed:" << message; set("error", message); }
+void SoundCloud::clearError() { set("serviceErrorDetails", QVariantMap{}); set("countryBlockError", false); set("error", ""); }
 bool SoundCloud::loadConfig() {
     if (!m_storageReady) { fail(AuthStorage::errorMessage()); return false; }
     m_useWorker = qEnvironmentVariable("SCRIP_AUTH_MODE") != "local";
@@ -734,9 +745,9 @@ void SoundCloud::configure(const QString &id, const QString &secret, const QStri
     const auto clientId = id.trimmed();
     const auto enteredSecret = secret.trimmed();
     const auto newSecret = enteredSecret.isEmpty() ? m_clientSecret.trimmed() : enteredSecret;
-    if (clientId.isEmpty() || newSecret.isEmpty()) { fail("Укажите Client ID и Client Secret."); return; }
+    if (clientId.isEmpty() || newSecret.isEmpty()) { fail(sangeTr("Укажите Client ID и Client Secret.")); return; }
     if (url.scheme() != "http" || url.host() != "127.0.0.1" || (url.port() < 1024 || url.port() > 65535) || url.path() != "/callback" || url.hasQuery() || url.hasFragment() || !url.userInfo().isEmpty()) {
-        fail("Адрес возврата должен иметь вид http://127.0.0.1:43821/callback (порт от 1024)."); return;
+        fail(sangeTr("Адрес возврата должен иметь вид http://127.0.0.1:43821/callback (порт от 1024).")); return;
     }
     const QJsonObject connection{{"client_id", clientId}, {"client_secret", newSecret}, {"redirect_uri", url.toString()}};
     if (!m_authStorage.save("connection", connection)) { storageFailure(); return; }
@@ -746,7 +757,7 @@ void SoundCloud::configure(const QString &id, const QString &secret, const QStri
 void SoundCloud::storageFailure() {
     m_storageReady = false;
     set("connected", false); set("signedIn", false);
-    set("status", "Хранилище авторизации недоступно");
+    set("status", sangeTr("Хранилище авторизации недоступно"));
     fail(AuthStorage::errorMessage());
 }
 bool SoundCloud::saveSession(const QString &access, const QString &refresh, qint64 expires, bool userSession) {
@@ -779,18 +790,40 @@ void SoundCloud::token(const QUrlQuery &form, bool basic, TokenFlow flow, std::f
         const auto document = QJsonDocument::fromJson(reply->readAll(), &parseError);
         const auto obj = document.object();
         const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        QVariantMap details;
+        if (code < 200 || code >= 300 || reply->error() != QNetworkReply::NoError) {
+            details = {{"httpStatus", code}, {"networkError", int(reply->error())}};
+            static const QSet<QString> oauthCodes{"invalid_request", "invalid_client", "invalid_grant", "unauthorized_client",
+                "unsupported_grant_type", "invalid_scope", "access_denied", "server_error", "temporarily_unavailable"};
+            const auto serviceCode = obj.value("error").toString();
+            // Only standard OAuth errors may expose a bounded human-readable
+            // description. Mixed credential/error responses never enter UI state.
+            if (oauthCodes.contains(serviceCode)) {
+                details["serviceCode"] = serviceCode;
+                const auto message = obj.value("error_description").toString().left(2048);
+                bool sensitive = false;
+                for (const auto *field : {"access_token", "refresh_token", "client_secret", "id_token", "code"})
+                    sensitive |= obj.contains(field);
+                for (const auto &secret : {m_clientSecret, m_access, m_refresh})
+                    sensitive |= !secret.isEmpty() && message.contains(secret);
+                static const QRegularExpression credential("access_token|refresh_token|client_secret|authorization|bearer\\s", QRegularExpression::CaseInsensitiveOption);
+                sensitive |= credential.match(message).hasMatch();
+                if (!sensitive) details["serviceMessage"] = message;
+            }
+        }
+        set("serviceErrorDetails", details);
         const QString access = obj.value("access_token").toString();
         const QString refresh = obj.value("refresh_token").toString();
         if (reply->error() != QNetworkReply::NoError || code < 200 || code >= 300
             || parseError.error != QJsonParseError::NoError || !document.isObject() || access.isEmpty()
             || (flow != TokenFlow::ClientCredentials && refresh.isEmpty())) {
-            QString message = countryDenied ? countryBlockMessage : code == 0 ? "Плохое соединение с интернетом. Проверьте сеть и повторите подключение." : code == 429 ? "Лимит входов SoundCloud. Подождите перед повторной попыткой."
-                : QString("SoundCloud не выдал токен (HTTP %1). Проверьте ключи, адрес возврата и доступ к сети.").arg(code);
-            if (code >= 200 && code < 300) message = "SoundCloud вернул неполный ответ авторизации. Повторите подключение.";
+            QString message = countryDenied ? countryBlockMessage() : code == 0 ? sangeTr("Плохое соединение с интернетом. Проверьте сеть и повторите подключение.") : code == 429 ? sangeTr("Лимит входов SoundCloud. Подождите перед повторной попыткой.")
+                : QString(sangeTr("SoundCloud не выдал токен (HTTP %1). Проверьте ключи, адрес возврата и доступ к сети.")).arg(code);
+            if (code >= 200 && code < 300) message = sangeTr("SoundCloud вернул неполный ответ авторизации. Повторите подключение.");
             m_refreshing = false;
             if (flow == TokenFlow::Refresh && (code == 400 || code == 401)
                 && obj.value("error").toString() == "invalid_grant") {
-                message = "Сессия истекла. Войдите в SoundCloud снова.";
+                message = sangeTr("Сессия истекла. Войдите в SoundCloud снова.");
                 m_access.clear(); m_refresh.clear();
                 m_expires = 0; m_userSession = false;
                 if (!m_authStorage.remove("session", m_sessionPath)) {
@@ -805,7 +838,7 @@ void SoundCloud::token(const QUrlQuery &form, bool basic, TokenFlow flow, std::f
                 set("home", QVariantList{}); set("homeBusy", false); set("homeError", "");
                 set("destinations", QVariantList{}); set("destinationNext", "");
                 set("loadingDestinations", false); set("savingTrack", false); set("busy", false);
-                set("connected", false); set("signedIn", false); set("status", "Войдите в SoundCloud");
+                set("connected", false); set("signedIn", false); set("status", sangeTr("Войдите в SoundCloud"));
             }
             if (failed) failed(message); else fail(message);
             return;
@@ -837,7 +870,7 @@ void SoundCloud::token(const QUrlQuery &form, bool basic, TokenFlow flow, std::f
         m_access = access; m_refresh = refresh; m_expires = expires; m_userSession = userSession;
         if (flow != TokenFlow::AuthorizationCode) {
             set("connected", true); set("signedIn", m_userSession);
-            set("status", m_userSession ? "Аккаунт подключён" : "Публичный каталог подключён");
+            set("status", m_userSession ? sangeTr("Аккаунт подключён") : sangeTr("Публичный каталог подключён"));
         }
         done();
     });
@@ -846,9 +879,9 @@ void SoundCloud::ensureToken(std::function<void()> continuation, TokenFailure fa
     const auto reject = [this, &failed](const QString &message) { if (failed) failed(message); else fail(message); };
     if (!m_storageReady) { reject(AuthStorage::errorMessage()); return; }
     if (!m_access.isEmpty() && QDateTime::currentSecsSinceEpoch() < m_expires - 60) { continuation(); return; }
-    if (m_state.value("authBusy").toBool()) { reject("Вход в SoundCloud ещё выполняется."); return; }
-    if (!m_state.value("configured").toBool()) { reject("Сначала настройте подключение к SoundCloud."); return; }
-    if (m_useWorker && m_refresh.isEmpty()) { reject("Войдите в SoundCloud."); return; }
+    if (m_state.value("authBusy").toBool()) { reject(sangeTr("Вход в SoundCloud ещё выполняется.")); return; }
+    if (!m_state.value("configured").toBool()) { reject(sangeTr("Сначала настройте подключение к SoundCloud.")); return; }
+    if (m_useWorker && m_refresh.isEmpty()) { reject(sangeTr("Войдите в SoundCloud.")); return; }
     m_waiting.append({continuation, std::move(failed)});
     if (m_refreshing) return;
     m_refreshing = true;
@@ -971,10 +1004,10 @@ QUrl SoundCloud::apiTransport(const QUrl &url) const {
 }
 void SoundCloud::requestAttempt(const QString &path, Callback done, const QByteArray &method, const QJsonObject &body, bool retry, std::function<void(QString)> failed, std::function<void()> started, int redirects, int attempt, bool background) {
     QUrl url(path.startsWith('/') ? "https://api.soundcloud.com" + path : path);
-    if (url.scheme() != "https" || url.host() != "api.soundcloud.com" || (url.port() != -1 && url.port() != 443) || !url.userInfo().isEmpty()) { if (failed) failed("API вернул недопустимый адрес."); else fail("API вернул недопустимый адрес."); return; }
+    if (url.scheme() != "https" || url.host() != "api.soundcloud.com" || (url.port() != -1 && url.port() != 443) || !url.userInfo().isEmpty()) { if (failed) failed(sangeTr("API вернул недопустимый адрес.")); else fail(sangeTr("API вернул недопустимый адрес.")); return; }
     const auto wait = rateDeadline(rateGroup(url, method)) - m_requestNow();
     if (background && (wait > 0 || (m_startupPending && !m_startupSourceSet))) {
-        if (failed) failed("Фоновая загрузка отложена. Повторите позже.");
+        if (failed) failed(sangeTr("Фоновая загрузка отложена. Повторите позже."));
         return;
     }
     if (wait > 0) {
@@ -1010,11 +1043,13 @@ void SoundCloud::requestAttempt(const QString &path, Callback done, const QByteA
             if (std::exchange(*handled, true)) return;
             observeRate(reply, rateGroup(url, method));
             int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            set("serviceErrorDetails", status >= 200 && status < 300 && reply->error() == QNetworkReply::NoError ? QVariantMap{} :
+                QVariantMap{{"httpStatus", status}, {"networkError", int(reply->error())}});
             if (reply->error() != QNetworkReply::NoError || status >= 400)
                 qWarning() << "SoundCloud request failed; HTTP=" << status << "network=" << int(reply->error()) << "attempt=" << attempt;
             if (countryBlockedReply(reply)) {
                 set("connectionCountryBlocked", true); set("connectionIssue", true);
-                const QString message = countryBlockMessage;
+                const QString message = countryBlockMessage();
                 if (failed) failed(message); else fail(message);
                 return;
             }
@@ -1039,13 +1074,13 @@ void SoundCloud::requestAttempt(const QString &path, Callback done, const QByteA
                 return;
             }
             if (reply->error() != QNetworkReply::NoError || status >= 300) {
-                const QString message = status == 429 ? "SoundCloud ограничил запросы. Повторите позже." : status == 403 ? "SoundCloud ограничил доступ к этому действию или треку." : status == 404 ? "SoundCloud не нашёл этот ресурс." : status == 401 ? "Сессия истекла. Подключитесь заново." : reply->error() == QNetworkReply::TimeoutError ? "Время ожидания SoundCloud истекло. Проверьте сеть и повторите." : QString("Не удалось выполнить запрос. Проверьте сеть и повторите.");
+                const QString message = status == 429 ? sangeTr("SoundCloud ограничил запросы. Повторите позже.") : status == 403 ? sangeTr("SoundCloud ограничил доступ к этому действию или треку.") : status == 404 ? sangeTr("SoundCloud не нашёл этот ресурс.") : status == 401 ? sangeTr("Сессия истекла. Подключитесь заново.") : reply->error() == QNetworkReply::TimeoutError ? sangeTr("Время ожидания SoundCloud истекло. Проверьте сеть и повторите.") : QString(sangeTr("Не удалось выполнить запрос. Проверьте сеть и повторите."));
                 if (failed) failed(message); else fail(message);
                 return;
             }
             const QByteArray bytes = reply->readAll(); QJsonParseError error;
             auto doc = QJsonDocument::fromJson(bytes, &error);
-            if (!bytes.isEmpty() && error.error != QJsonParseError::NoError) { if (failed) failed("SoundCloud вернул некорректный ответ."); else fail("SoundCloud вернул некорректный ответ."); return; }
+            if (!bytes.isEmpty() && error.error != QJsonParseError::NoError) { if (failed) failed(sangeTr("SoundCloud вернул некорректный ответ.")); else fail(sangeTr("SoundCloud вернул некорректный ответ.")); return; }
             done(doc);
         });
     }, [this, failed](QString message) { if (failed) failed(message); else fail(message); });
@@ -1160,7 +1195,7 @@ void SoundCloud::connectCatalog() {
     // A saved account remains signed in while its token is checked over the network.
     set("signedIn", m_userSession && (!m_access.isEmpty() || !m_refresh.isEmpty()));
     clearError(); set("busy", true);
-    ensureToken([this] { set("connected", true); set("signedIn", m_userSession); set("busy", false); set("status", m_userSession ? "Аккаунт подключён" : "Публичный каталог подключён"); if (m_userSession) { profile(); browse("likes"); } else { tryRestoreAndroidTrack(); browse("tracks", ""); } }, [this](QString message) { set("busy", false); fail(message); });
+    ensureToken([this] { set("connected", true); set("signedIn", m_userSession); set("busy", false); set("status", m_userSession ? sangeTr("Аккаунт подключён") : sangeTr("Публичный каталог подключён")); if (m_userSession) { profile(); browse("likes"); } else { tryRestoreAndroidTrack(); browse("tracks", ""); } }, [this](QString message) { set("busy", false); fail(message); });
 }
 void SoundCloud::profile() { request("/me", [this](QJsonDocument d) {
     const auto profile = d.object().toVariantMap();
@@ -1172,20 +1207,58 @@ void SoundCloud::profile() { request("/me", [this](QJsonDocument d) {
 }); }
 QVariantMap SoundCloud::withLikeState(QVariantMap track) const {
     const auto id = urn(track);
-    if (m_previewOnlyTracks.contains(id)) track["access"] = "preview";
+    if (m_previewOnlyTracks.contains(id) && track.value("access").toString() != "preview") track["access"] = "preview";
     const auto counts = m_state.value("engagementCounts").toMap().value(id).toMap();
-    for (auto it = counts.begin(); it != counts.end(); ++it) track[it.key()] = it.value();
+    for (auto it = counts.begin(); it != counts.end(); ++it) if (track.value(it.key()) != it.value()) track[it.key()] = it.value();
     if (!id.startsWith("soundcloud:tracks:")) return track;
-    if (m_likeOverrides.contains(id)) track["user_favorite"] = m_likeOverrides.value(id);
-    else if (m_likesComplete || m_likedTracks.contains(id)) track["user_favorite"] = m_likedTracks.contains(id);
+    if (m_likeOverrides.contains(id)) {
+        if (track.value("user_favorite") != QVariant(m_likeOverrides.value(id))) track["user_favorite"] = m_likeOverrides.value(id);
+    } else if (m_likesComplete || m_likedTracks.contains(id)) {
+        if (track.value("user_favorite") != QVariant(m_likedTracks.contains(id))) track["user_favorite"] = m_likedTracks.contains(id);
+    }
     return track;
 }
 QVariantList SoundCloud::withLikeStates(QVariantList tracks) const {
     for (auto &entry : tracks) entry = withLikeState(entry.toMap());
     return tracks;
 }
-void SoundCloud::refreshLikeStates() {
-    for (auto it = m_listings.begin(); it != m_listings.end(); ++it) it->tracks = withLikeStates(it->tracks);
+void SoundCloud::refreshLikeStates(const QSet<QString> &changed) {
+    // Index cached rows once, extending the index only as pages are appended.
+    // A final complete sync still resolves previously unknown dislikes.
+    for (auto &listing : m_listings) {
+        if (changed.isEmpty()) { listing.tracks = withLikeStates(listing.tracks); continue; }
+        for (; listing.indexedCount < listing.tracks.size(); ++listing.indexedCount)
+            listing.positions[urn(listing.tracks[listing.indexedCount].toMap())].append(listing.indexedCount);
+        for (const auto &id : changed) for (int i : listing.positions.value(id)) {
+            const auto before = listing.tracks[i].toMap(), after = withLikeState(before);
+            if (before != after) listing.tracks[i] = after;
+        }
+    }
+    if (!changed.isEmpty()) {
+        auto update = [this, &changed](QVariantList rows) {
+            bool modified = false;
+            for (int i = 0; i < rows.size(); ++i) {
+                const auto item = rows[i].toMap();
+                if (!changed.contains(urn(item))) continue;
+                const auto next = withLikeState(item);
+                if (next != item) { rows[i] = next; modified = true; }
+            }
+            return qMakePair(rows, modified);
+        };
+        for (const auto *key : {"tracks", "queue", "playlistTracks"}) {
+            const auto result = update(m_state.value(key).toList());
+            if (result.second) set(key, result.first);
+        }
+        const auto current = m_state.value("current").toMap();
+        if (changed.contains(urn(current))) set("current", current);
+        auto shelves = m_state.value("home").toList(); bool modified = false;
+        for (auto &value : shelves) {
+            auto shelf = value.toMap(); const auto result = update(shelf.value("tracks").toList());
+            if (result.second) { shelf["tracks"] = result.first; value = shelf; modified = true; }
+        }
+        if (modified) set("home", shelves);
+        return;
+    }
     set("tracks", m_state.value("tracks")); set("queue", m_queue);
     set("current", m_state.value("current")); set("home", m_state.value("home"));
     set("playlistTracks", m_state.value("playlistTracks"));
@@ -1196,7 +1269,7 @@ void SoundCloud::readLikes(Callback done, TokenFailure failed) {
     request("/me/likes/tracks?limit=200&linked_partitioning=true", [this, generation, revision, done, failed](QJsonDocument doc) {
         if (generation != m_likeGeneration) return;
         if (!doc.isArray() && !doc.object().value("collection").isArray()) {
-            if (failed) failed("SoundCloud вернул некорректный список лайков."); else fail("SoundCloud вернул некорректный список лайков.");
+            if (failed) failed(sangeTr("SoundCloud вернул некорректный список лайков.")); else fail(sangeTr("SoundCloud вернул некорректный список лайков."));
             return;
         }
         if (revision == m_likeRevision) m_firstLikes = doc;
@@ -1211,10 +1284,16 @@ void SoundCloud::syncLikes(const QString &path) {
         if (generation != m_likeGeneration) return;
         // A malformed success response must not turn unknown likes into dislikes.
         if (!doc.isArray() && !doc.object().value("collection").isArray()) { m_likePages.remove(path); return; }
-        for (const auto &entry : items(doc)) m_likedTracks.insert(urn(entry.toMap()));
+        QSet<QString> changed;
+        for (const auto &entry : items(doc)) {
+            const auto id = urn(entry.toMap());
+            if (!m_likedTracks.contains(id)) changed.insert(id);
+            m_likedTracks.insert(id);
+        }
         const auto next = doc.object().value("next_href").toString();
         m_likesComplete = next.isEmpty();
-        refreshLikeStates();
+        if (m_likesComplete) refreshLikeStates();
+        else if (!changed.isEmpty()) refreshLikeStates(changed);
         if (!next.isEmpty()) syncLikes(next);
     };
     auto failed = [this, path, generation](QString) { if (generation == m_likeGeneration) m_likePages.clear(); };
@@ -1254,7 +1333,7 @@ void SoundCloud::savePlaybackPosition() {
     const auto track = urn(m_state.value("current").toMap());
     if (!m_restoreChecked || !signedIn() || account.isEmpty() || track.isEmpty()) return;
     const QVariantMap position{{"account", account}, {"track", track}, {"position", m_state.value("position")}};
-    writeProgress(position, m_waveMode);
+    m_progressStore.submit(progressPath(), position, m_waveMode);
 }
 void SoundCloud::restorePlayback(const QVariantMap &profile) {
     if (m_restoreChecked) return;
@@ -1300,11 +1379,11 @@ void SoundCloud::login() { beginLogin(true); }
 QUrl SoundCloud::beginLogin(bool openBrowser) {
     if (m_state.value("authBusy").toBool() || m_refreshing) return {};
     if (!m_storageReady) { fail(AuthStorage::errorMessage()); return {}; }
-    if (!loadConfig()) { fail("Подключение ещё не настроено. См. раздел «Первое подключение» в README."); return {}; }
+    if (!loadConfig()) { fail(sangeTr("Подключение ещё не настроено. См. раздел «Первое подключение» в README.")); return {}; }
     const QUrl redirect(m_redirect);
-    if (redirect.scheme() != "http" || redirect.host() != "127.0.0.1" || redirect.path() != "/callback" || (redirect.port() < 1024 || redirect.port() > 65535) || redirect.hasQuery() || redirect.hasFragment() || !redirect.userInfo().isEmpty()) { fail("Настройте локальный адрес возврата."); return {}; }
+    if (redirect.scheme() != "http" || redirect.host() != "127.0.0.1" || redirect.path() != "/callback" || (redirect.port() < 1024 || redirect.port() > 65535) || redirect.hasQuery() || redirect.hasFragment() || !redirect.userInfo().isEmpty()) { fail(sangeTr("Настройте локальный адрес возврата.")); return {}; }
     m_callback.close();
-    if (!m_callback.listen(QHostAddress::LocalHost, quint16(redirect.port()))) { fail("Порт для входа занят. Закройте второй экземпляр Sange или измените порт."); return {}; }
+    if (!m_callback.listen(QHostAddress::LocalHost, quint16(redirect.port()))) { fail(sangeTr("Порт для входа занят. Закройте второй экземпляр Sange или измените порт.")); return {}; }
     m_retryToken.clear();
     ++m_loginEpoch; clearError(); m_verifier = nonce(); m_oauthState = nonce();
     QUrl url("https://secure.soundcloud.com/authorize"); QUrlQuery query;
@@ -1315,7 +1394,7 @@ QUrl SoundCloud::beginLogin(bool openBrowser) {
     set("authStep", "browser"); if (openBrowser) emit authorizationRequested(url);
     return url;
 }
-void SoundCloud::browserFailed() { cancelLogin(); fail("Не удалось открыть окно входа. Проверьте установленный браузер."); }
+void SoundCloud::browserFailed() { cancelLogin(); fail(sangeTr("Не удалось открыть окно входа. Проверьте установленный браузер.")); }
 void SoundCloud::cancelLogin() { ++m_loginEpoch; m_callback.close(); m_retryToken.clear(); m_loginTimeout.stop(); m_oauthState.clear(); m_verifier.clear(); set("authBusy", false); set("authStep", ""); }
 void SoundCloud::callbackConnection() {
     while (m_callback.hasPendingConnections()) {
@@ -1359,7 +1438,7 @@ void SoundCloud::callbackConnection() {
             if (!valid) { respond(false); return; }
             const auto verifier = m_verifier; const int loginEpoch = m_loginEpoch;
             m_loginTimeout.stop(); m_oauthState.clear(); m_verifier.clear();
-            if (!receivedCode) { respond(false); fail("Вход отменён в SoundCloud."); return; }
+            if (!receivedCode) { respond(false); fail(sangeTr("Вход отменён в SoundCloud.")); return; }
             set("authBusy", true); set("authStep", "exchange");
             QUrlQuery form; form.addQueryItem("grant_type", "authorization_code");
             if (!m_useWorker) {
@@ -1381,11 +1460,12 @@ void SoundCloud::callbackConnection() {
                 set("loadingDestinations", false); set("savingTrack", false); set("busy", false);
                 m_queue.clear(); m_queueIndex = -1; resetQueueOrder(); set("queue", m_queue); set("queueIndex", -1);
                 stopPlayback();
-                QSettings().remove("playback/waves"); QFile::remove(progressPath());
+                QSettings().remove("playback/waves"); m_progressStore.flush(); QFile::remove(progressPath());
+    m_progressStore.reset();
                 set("connected", true); set("signedIn", true);
                 set("authBusy", false);
                 set("authStep", "");
-                set("status", "Аккаунт подключён");
+                set("status", sangeTr("Аккаунт подключён"));
                 respond(true);
                 m_callback.close(); m_retryToken.clear();
                 profile();
@@ -1410,7 +1490,8 @@ bool SoundCloud::clearSession() {
     m_followPages.clear();
     set("followings", QVariantMap{}); set("followingPending", QVariantMap{});
     set("followingsReady", false); set("followingsLoading", false);
-    QSettings().remove("playback/waves"); QFile::remove(progressPath());
+    QSettings().remove("playback/waves"); m_progressStore.flush(); QFile::remove(progressPath());
+    m_progressStore.reset();
     ++m_commentsGeneration; m_commentsNext.clear(); m_commentsPages.clear(); m_comments.clear(); emit commentsChanged();
     ++m_epoch; m_reads.clear(); ++m_listing; ++m_playlistGeneration;
     m_playlistNext.clear();
@@ -1418,7 +1499,7 @@ bool SoundCloud::clearSession() {
     m_access.clear(); m_refresh.clear(); m_expires = 0; m_userSession = false; m_refreshing = false; m_waiting.clear();
     m_queue.clear(); m_queueIndex = -1; resetQueueOrder(); m_nextHref.clear();
     set("queue", m_queue); set("queueIndex", -1); set("buffering", false); set("current", QVariantMap{}); set("tracks", QVariantList{}); set("profile", QVariantMap{});
-    set("connected", false); set("signedIn", false); set("busy", false); set("hasMore", false); set("status", "Аккаунт отключён");
+    set("connected", false); set("signedIn", false); set("busy", false); set("hasMore", false); set("status", sangeTr("Аккаунт отключён"));
     if (!removed) {
         if (!quarantined) m_storageReady = false;
         fail(AuthStorage::errorMessage());
@@ -1446,8 +1527,8 @@ void SoundCloud::logout() {
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             const bool confirmed = reply->error() == QNetworkReply::NoError && status == 204;
             set("disconnectStatus", confirmed ? "confirmed" : "unconfirmed");
-            set("status", confirmed ? "Вы вышли. Доступ Sange отозван." : "Вы вышли на этом устройстве. Отзыв доступа не подтверждён.");
-            if (!confirmed) fail("Вы вышли на этом устройстве. Не удалось подтвердить отзыв доступа. Откройте настройки подключённых приложений SoundCloud и отключите Sange.");
+            set("status", confirmed ? sangeTr("Вы вышли. Доступ Sange отозван.") : sangeTr("Вы вышли на этом устройстве. Отзыв доступа не подтверждён."));
+            if (!confirmed) fail(sangeTr("Вы вышли на этом устройстве. Не удалось подтвердить отзыв доступа. Откройте настройки подключённых приложений SoundCloud и отключите Sange."));
         });
     }
 }
@@ -1502,20 +1583,20 @@ QVariantMap SoundCloud::validateTrackFilters(const QVariantMap &filters) const {
             bool ok = false; bounds[i] = value.toLongLong(&ok); present[i] = true;
             const qint64 maximum = key == "duration" ? 2147483 : 2147483647;
             if (!ok || bounds[i] < 0 || bounds[i] > maximum || !QRegularExpression("^[0-9]+$").match(value).hasMatch())
-                return {{"error", key == "duration" ? "Длительность: укажите целые секунды от 0 до 2147483" : "BPM: укажите целое число от 0 до 2147483647"}};
+                return {{"error", key == "duration" ? sangeTr("Длительность: укажите целые секунды от 0 до 2147483") : sangeTr("BPM: укажите целое число от 0 до 2147483647")}};
             query.addQueryItem(key + (i ? "[to]" : "[from]"), QString::number(bounds[i] * (key == "duration" ? 1000 : 1)));
         }
-        if (present[0] && present[1] && bounds[0] > bounds[1]) return {{"error", "Начало диапазона больше конца: " + key}};
+        if (present[0] && present[1] && bounds[0] > bounds[1]) return {{"error", sangeTr("Начало диапазона больше конца: ") + key}};
     }
     QDate dates[2];
     for (int i = 0; i < 2; ++i) {
         const auto value = filters.value(i ? "createdTo" : "createdFrom").toString().trimmed();
         if (value.isEmpty()) continue;
         dates[i] = QDate::fromString(value, "yyyy-MM-dd");
-        if (!dates[i].isValid() || dates[i].toString("yyyy-MM-dd") != value) return {{"error", "Дата загрузки: используйте ГГГГ-ММ-ДД"}};
+        if (!dates[i].isValid() || dates[i].toString("yyyy-MM-dd") != value) return {{"error", sangeTr("Дата загрузки: используйте ГГГГ-ММ-ДД")}};
         query.addQueryItem(i ? "created_at[to]" : "created_at[from]", value + (i ? " 23:59:59" : " 00:00:00"));
     }
-    if (dates[0].isValid() && dates[1].isValid() && dates[0] > dates[1]) return {{"error", "Начальная дата позже конечной"}};
+    if (dates[0].isValid() && dates[1].isValid() && dates[0] > dates[1]) return {{"error", sangeTr("Начальная дата позже конечной")}};
     if (filters.value("fullOnly").toBool()) query.addQueryItem("access", "playable");
     return {{"query", query.query(QUrl::FullyEncoded)}};
 }
@@ -1531,17 +1612,17 @@ void SoundCloud::browse(const QString &page, const QString &query, bool force) {
     const int profileGeneration = ++m_profileBrowseGeneration;
     set("collectionStatus", "loading");
     const bool personal = page == "likes" || page == "mine" || page == "playlists" || page == "history" || page == "feed" || page == "reposts" || page == "likedPlaylists" || page == "likedStations" || page == "repostedPlaylists";
-    if (personal && !m_state.value("signedIn").toBool()) { ++m_listing; set("tracks", QVariantList{}); set("hasMore", false); set("heading", "Войдите в SoundCloud"); set("collectionStatus", "unavailable"); m_nextHref.clear(); set("busy", false); return; }
-    if (page == "likes") { path = "/me/likes/tracks"; set("heading", "Любимые треки"); }
-    else if (page == "likedPlaylists") { path = "/me/likes/playlists"; set("heading", "Любимые плейлисты"); }
-    else if (page == "likedStations") { path = "/me/likes/system-playlists"; set("heading", "Любимые станции"); }
-    else if (page == "repostedPlaylists") { path = "/me/reposts/playlists"; set("heading", "Репосты плейлистов"); }
-    else if (page == "reposts") { path = "/me/reposts/tracks"; set("heading", "Репосты"); }
-    else if (page == "mine") { path = "/me/tracks"; set("heading", "Мои треки"); }
-    else if (page == "playlists") { path = "/me/playlists"; set("heading", "Мои плейлисты"); }
+    if (personal && !m_state.value("signedIn").toBool()) { ++m_listing; set("tracks", QVariantList{}); set("hasMore", false); set("heading", sangeTr("Войдите в SoundCloud")); set("collectionStatus", "unavailable"); m_nextHref.clear(); set("busy", false); return; }
+    if (page == "likes") { path = "/me/likes/tracks"; set("heading", sangeTr("Любимые треки")); }
+    else if (page == "likedPlaylists") { path = "/me/likes/playlists"; set("heading", sangeTr("Любимые плейлисты")); }
+    else if (page == "likedStations") { path = "/me/likes/system-playlists"; set("heading", sangeTr("Любимые станции")); }
+    else if (page == "repostedPlaylists") { path = "/me/reposts/playlists"; set("heading", sangeTr("Репосты плейлистов")); }
+    else if (page == "reposts") { path = "/me/reposts/tracks"; set("heading", sangeTr("Репосты")); }
+    else if (page == "mine") { path = "/me/tracks"; set("heading", sangeTr("Мои треки")); }
+    else if (page == "playlists") { path = "/me/playlists"; set("heading", sangeTr("Мои плейлисты")); }
     else if (page == "userTracks" || page == "userSets" || page == "userLikes" || page == "userLikedPlaylists" || page == "userLikedStations" || page == "userReposts" || page == "userRepostedPlaylists") {
         if (!query.startsWith("soundcloud:users:") || query.mid(17).isEmpty()) {
-            ++m_listing; m_nextHref.clear(); set("tracks", QVariantList{}); set("hasMore", false); set("busy", false); set("collectionStatus", "error"); fail("Некорректный профиль SoundCloud."); return;
+            ++m_listing; m_nextHref.clear(); set("tracks", QVariantList{}); set("hasMore", false); set("busy", false); set("collectionStatus", "error"); fail(sangeTr("Некорректный профиль SoundCloud.")); return;
         }
         const auto userPath = apiPath("users", query);
         if (urn(m_state.value("visitedProfile").toMap()) != query)
@@ -1555,14 +1636,14 @@ void SoundCloud::browse(const QString &page, const QString &query, bool force) {
             {"userLikedStations", "/likes/system-playlists"}, {"userReposts", "/reposts/tracks"},
             {"userRepostedPlaylists", "/reposts/playlists"}};
         path = userPath + routes.value(page);
-        set("heading", "Публичная коллекция");
+        set("heading", sangeTr("Публичная коллекция"));
     }
-    else if (page == "history") { path = "/me/recently-played/tracks"; set("heading", "Недавно слушали"); }
-    else if (page == "feed") { path = "/me/feed/tracks"; set("heading", "Лента подписок"); }
+    else if (page == "history") { path = "/me/recently-played/tracks"; set("heading", sangeTr("Недавно слушали")); }
+    else if (page == "feed") { path = "/me/feed/tracks"; set("heading", sangeTr("Лента подписок")); }
     else {
-        if (query.trimmed().isEmpty() && (page != "tracks" || m_trackFilters.isEmpty())) { m_nextHref.clear(); ++m_listing; set("busy", false); set("tracks", QVariantList{}); set("hasMore", false); set("heading", "Введите название или исполнителя"); return; }
+        if (query.trimmed().isEmpty() && (page != "tracks" || m_trackFilters.isEmpty())) { m_nextHref.clear(); ++m_listing; set("busy", false); set("tracks", QVariantList{}); set("hasMore", false); set("heading", sangeTr("Введите название или исполнителя")); return; }
         path = page == "users" ? "/users" : page == "sets" ? "/playlists" : "/tracks";
-        QUrlQuery q = page == "tracks" ? m_trackFilters : QUrlQuery{}; if (!query.trimmed().isEmpty()) q.addQueryItem("q", query.trimmed()); path += "?" + q.query(QUrl::FullyEncoded); set("heading", "Результаты: " + query.trimmed());
+        QUrlQuery q = page == "tracks" ? m_trackFilters : QUrlQuery{}; if (!query.trimmed().isEmpty()) q.addQueryItem("q", query.trimmed()); path += "?" + q.query(QUrl::FullyEncoded); set("heading", sangeTr("Результаты: ") + query.trimmed());
     }
     if (page != "history") path += (path.contains('?') ? "&" : "?") + QString("limit=30&linked_partitioning=true");
     if (!force && path == m_lastPath && m_state.value("busy").toBool()) return;
@@ -1605,15 +1686,23 @@ void SoundCloud::collection(const QString &path, bool append) {
         if (!doc.isArray() && !doc.object().value("collection").isArray()) {
             cancelCollectionSearch(); set("collectionSearchStatus", "error");
             set("collectionStatus", "error"); set("busy", false);
-            set("hasMore", append && !m_nextHref.isEmpty()); fail("SoundCloud вернул неполный список. Повторите загрузку."); return;
+            set("hasMore", append && !m_nextHref.isEmpty()); fail(sangeTr("SoundCloud вернул неполный список. Повторите загрузку.")); return;
         }
         auto list = append ? m_state.value("tracks").toList() : QVariantList{};
-        QSet<QString> seen;
-        for (const auto &old : list) seen.insert(urn(old.toMap()));
+        if (!append || m_collectionSeenGeneration != generation || m_collectionSeenSize != list.size()) {
+            m_collectionSeen.clear();
+            for (const auto &old : list) m_collectionSeen.insert(urn(old.toMap()));
+        }
+        m_collectionSeenGeneration = generation;
+        auto &seen = m_collectionSeen;
+        const int previousSize = list.size();
+        QSet<QString> newLikes;
         for (auto item : items(doc)) {
             auto map = item.toMap();
             if (m_lastPath.startsWith("/me/likes/tracks")) {
-                m_likedTracks.insert(urn(map)); map["user_favorite"] = true;
+                const auto id = urn(map);
+                if (!m_likedTracks.contains(id)) newLikes.insert(id);
+                m_likedTracks.insert(id); map["user_favorite"] = true;
             }
             const auto id = urn(map);
             const bool playlistRows = m_lastPath.startsWith("/playlists/") && QUrl(m_lastPath).path().endsWith("/tracks");
@@ -1623,7 +1712,11 @@ void SoundCloud::collection(const QString &path, bool append) {
         }
         m_collectionPages.insert(requestPath);
         set("collectionStatus", list.isEmpty() ? "empty" : "ready");
-        set("tracks", list);
+        {
+            const QScopedValueRollback offset(m_collectionAppendOffset, append ? previousSize : -1);
+            set("tracks", list);
+        }
+        m_collectionSeenSize = list.size();
         const auto next = doc.object().value("next_href").toString();
         const QUrl nextUrl(next);
         const bool invalidNext = !next.isEmpty() && (next == m_nextHref || m_collectionPages.contains(next)
@@ -1633,7 +1726,9 @@ void SoundCloud::collection(const QString &path, bool append) {
         if (invalidNext) { cancelCollectionSearch(); set("collectionSearchStatus", "error"); }
         set("hasMore", !m_nextHref.isEmpty()); set("busy", false);
         if (m_listings.size() >= 8 && !m_listings.contains(m_lastPath)) m_listings.erase(m_listings.begin());
-        m_listings.insert(m_lastPath, {list, m_nextHref});
+        auto &cached = m_listings[m_lastPath];
+        if (!append) { cached.positions.clear(); cached.indexedCount = 0; }
+        cached.tracks = m_state.value("tracks").toList(); cached.next = m_nextHref;
         if (m_collectionSearch && !m_searchPlaylist) {
             if (m_nextHref.isEmpty()) { cancelCollectionSearch(); set("collectionSearchStatus", "complete"); }
             else if (--m_searchPagesRemaining <= 0) { cancelCollectionSearch(); set("collectionSearchStatus", "limit"); }
@@ -1641,7 +1736,7 @@ void SoundCloud::collection(const QString &path, bool append) {
         }
         if (m_state.value("hidePreviewTracks").toBool() && collectionTracks().isEmpty() && !m_nextHref.isEmpty())
             QTimer::singleShot(350, this, [this, generation] { if (generation == m_listing) more(); });
-        if (m_lastPath.startsWith("/me/likes/tracks")) refreshLikeStates();
+        if (!newLikes.isEmpty()) refreshLikeStates(newLikes);
         if (m_lastPath.startsWith("/me/reposts/tracks")) {
             QSet<QString> pending;
             for (const auto &entry : list) if (!entry.toMap().value("user_favorite").toBool()) pending.insert(urn(entry.toMap()));
@@ -1650,7 +1745,7 @@ void SoundCloud::collection(const QString &path, bool append) {
     }, "GET", {}, true, [this, generation, append](QString error) {
         if (generation != m_listing) return;
         cancelCollectionSearch(); set("collectionSearchStatus", "error");
-        const bool unavailable = error.contains("не нашёл этот ресурс") || error.contains("ограничил доступ");
+        const bool unavailable = error.contains(sangeTr("не нашёл этот ресурс")) || error.contains(sangeTr("ограничил доступ"));
         set("collectionStatus", unavailable ? "unavailable" : "error");
         set("hasMore", append && !m_nextHref.isEmpty()); set("busy", false); fail(error);
     });
@@ -1728,16 +1823,16 @@ void SoundCloud::loadHome(bool force) {
     request("/me/followings/tracks?limit=24", [add, finish](QJsonDocument doc) {
         auto tracks = items(doc);
         std::stable_sort(tracks.begin(), tracks.end(), [](const QVariant &a, const QVariant &b) { return a.toMap().value("created_at").toString() > b.toMap().value("created_at").toString(); });
-        add("Новые релизы", "Свежие загрузки исполнителей из ваших подписок", tracks, false, 1); finish();
+        add(sangeTr("Новые релизы"), sangeTr("Свежие загрузки исполнителей из ваших подписок"), tracks, false, 1); finish();
     }, "GET", {}, true, failed);
     request("/me/recently-played/tracks", [add, finish](QJsonDocument doc) {
-        add("Слушать снова", "Ваши недавние прослушивания", items(doc), false, 3); finish();
+        add(sangeTr("Слушать снова"), sangeTr("Ваши недавние прослушивания"), items(doc), false, 3); finish();
     }, "GET", {}, true, failed);
     readLikes([this, generation, add, finish, failed](QJsonDocument doc) {
         if (generation != m_homeGeneration) return;
         auto tracks = items(doc).mid(0, 24);
         for (auto &entry : tracks) { auto track = entry.toMap(); track["user_favorite"] = true; entry = track; }
-        add("Микс любимых", "Подборка Sange из последних добавленных любимых треков", tracks, true, 0);
+        add(sangeTr("Микс любимых"), sangeTr("Подборка Sange из последних добавленных любимых треков"), tracks, true, 0);
         if (tracks.isEmpty()) { finish(); return; }
         QSet<QString> excluded;
         for (const auto &track : items(doc)) excluded.insert(urn(track.toMap()));
@@ -1759,178 +1854,22 @@ void SoundCloud::loadHome(bool force) {
                 const auto explanation = [](const QVariantList &list) {
                     QSet<QString> sources;
                     for (const auto &entry : list) sources.insert(entry.toMap().value("recommendationSourceUrn").toString());
-                    if (sources.size() > 1) return QString("По нескольким любимым трекам · SoundCloud");
+                    if (sources.size() > 1) return QString(sangeTr("По нескольким любимым трекам · SoundCloud"));
                     const auto title = list.isEmpty() ? QString{} : list.first().toMap().value("recommendationSource").toString();
-                    return title.isEmpty() ? QString("По похожим трекам · SoundCloud") : "Похоже на «" + title + "» · SoundCloud";
+                    return title.isEmpty() ? QString(sangeTr("По похожим трекам · SoundCloud")) : sangeTr("Похоже на «") + title + "» · SoundCloud";
                 };
-                add("Вам может понравиться", explanation(suggestions), suggestions, false, 2, true);
-                add("Микс открытий", explanation(discoveries), discoveries, true, 0, true); finish();
+                add(sangeTr("Вам может понравиться"), explanation(suggestions), suggestions, false, 2, true);
+                add(sangeTr("Микс открытий"), explanation(discoveries), discoveries, true, 0, true); finish();
             }, failed);
     }, failed);
     QTimer::singleShot(60000, this, [this, generation] {
         if (generation == m_homeGeneration && m_state.value("homeBusy").toBool()) {
-            ++m_homeGeneration; set("homeBusy", false); set("homeError", "Загрузка заняла слишком много времени. Обновите главную.");
+            ++m_homeGeneration; set("homeBusy", false); set("homeError", sangeTr("Загрузка заняла слишком много времени. Обновите главную."));
         }
     });
 }
-QVariantList SoundCloud::equalizerGains() const {
-    QVariantList result;
-    for (double db : m_equalizerGains) result.append(db);
-    return result;
-}
-QVariantList SoundCloud::equalizerResponse() const {
-    AudioDsp dsp;
-    dsp.configure(48000, 0, m_equalizerGains);
-    return dsp.response();
-}
-static bool permitsEqualizer(const QVariantMap &track) {
-    const auto license = track.value("license").toString();
-    return license == "cc-by" || license == "cc-by-sa" || license == "cc0";
-}
-bool SoundCloud::equalizerPermitted() const {
-    return equalizerAvailable() && (permitsEqualizer(m_state.value("current").toMap()) ||
-        (m_controlsTrack.isEmpty() && m_activePlayer->source().isLocalFile()));
-}
-void SoundCloud::applyEqualizerPreset(int index) {
-    static constexpr std::array<std::array<double, 5>, 7> presets{{
-        {0, 0, 0, 0, 0}, {6, 3, 0, 0, 0}, {0, 0, 0, 3, 6}, {-3, -1, 3, 4, 0},
-        {5, 2, -2, 2, 4}, {4, 1, -2, 3, 4}, {6, 2, -1, 1, 2}
-    }};
-    if (index >= 0 && index < int(presets.size())) {
-        for (int band = 0; band < 5; ++band) setEqualizerGain(band, presets[index][band]);
-    } else if (index >= int(presets.size())) {
-        const auto saved = QSettings().value("player/equalizerPresets").toList();
-        const auto gains = saved.value(index - int(presets.size())).toMap().value("gains").toList();
-        if (gains.size() == 5)
-            for (int band = 0; band < 5; ++band) setEqualizerGain(band, gains[band].toDouble());
-    }
-}
-void SoundCloud::saveEqualizerPreset(const QString &name) {
-    const auto label = name.trimmed().left(40);
-    if (label.isEmpty()) return;
-    QSettings settings;
-    auto presets = settings.value("player/equalizerPresets").toList();
-    const QVariantMap preset{{"label", label}, {"gains", equalizerGains()}};
-    auto existing = std::find_if(presets.begin(), presets.end(), [&label](const QVariant &entry) {
-        return entry.toMap().value("label").toString() == label;
-    });
-    if (existing != presets.end()) *existing = preset;
-    else if (presets.size() < 32) presets.append(preset);
-    else return;
-    settings.setValue("player/equalizerPresets", presets);
-    set("equalizerPresets", presets);
-}
-void SoundCloud::setEqualizerEnabled(bool enabled) {
-    enabled = enabled && equalizerAvailable();
-    if (m_equalizerEnabled == enabled) return;
-    if (enabled && m_crossfadeStarted) finishCrossfade();
-    m_equalizerEnabled = enabled; m_equalizerError.clear();
-    m_playerEffects.clear(); m_spareEffects.clear();
-    QSettings().setValue("player/equalizerEnabled", enabled);
-    updateAudioRouting();
-    emit soundControlsChanged();
-}
-void SoundCloud::setEqualizerGain(int band, double db) {
-    if (band < 0 || band >= 5 || !std::isfinite(db)) return;
-    m_equalizerGains[band] = qBound(-12.0, db, 12.0);
-    m_playerEffects.setGains(m_equalizerGains); m_spareEffects.setGains(m_equalizerGains);
-    QSettings().setValue(QString("player/equalizer/%1").arg(band), m_equalizerGains[band]);
-    emit equalizerGainsChanged();
-}
-void SoundCloud::resetEqualizer() {
-    for (int i = 0; i < 5; ++i) setEqualizerGain(i, 0);
-}
-void SoundCloud::setTrackVisualActive(bool enabled) {
-    if (m_trackVisualActive == enabled) return;
-    m_trackVisualActive = enabled;
-    updateAudioRouting();
-}
-void SoundCloud::updateAudioRouting() {
-    const bool effects = m_equalizerEnabled && equalizerPermitted();
-    if (!effects) { m_playerEffects.clear(); m_spareEffects.clear(); }
-    const bool capture = m_waveVisualActive || m_trackVisualActive || effects;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    m_player.setAudioBufferOutput(capture ? &m_waveOutput : nullptr);
-    m_sparePlayer.setAudioBufferOutput(capture ? &m_waveSpareOutput : nullptr);
-#endif
-    // Keep original outputs as playback clocks, with their existing volume/crossfade ramps.
-    m_audio.setMuted(effects); m_preloadAudio.setMuted(effects);
-    if (m_waveVisualActive || m_trackVisualActive) {
-        if (!m_waveAudioTimer.isActive()) { m_waveBeatClock.start(); m_waveAudioTimer.start(); }
-    } else {
-        m_waveAudioTimer.stop();
-        m_waveLevel = m_waveBass = m_waveBeat = 0;
-        m_waveTargetLevel = m_waveTargetBass = m_waveTargetBeat = 0;
-        m_waveLowPass = m_waveBaseline = 0;
-        m_spectrum = m_spectrumTarget = QVariantList(AudioDsp::spectrumBands, 0.0);
-        emit spectrumChanged(); emit waveAudioChanged();
-    }
-}
-void SoundCloud::setWaveVisualActive(bool enabled) {
-    if (m_waveVisualActive == enabled) return;
-    m_waveVisualActive = enabled;
-    updateAudioRouting();
-}
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-void SoundCloud::processAudio(QMediaPlayer *media, const QAudioBuffer &buffer) {
-    if (!buffer.isValid() || buffer.frameCount() <= 0 || media->playbackState() != QMediaPlayer::PlayingState) return;
-    if (media != m_activePlayer && !m_crossfadeStarted) return;
-    QByteArray samples;
-    if (m_equalizerEnabled && equalizerPermitted()) {
-        auto &effects = media == &m_player ? m_playerEffects : m_spareEffects;
-        const double volume = media->audioOutput() ? media->audioOutput()->volume() : 0;
-        if (!effects.write(buffer, volume, m_audio.device())) {
-            const auto error = effects.error();
-            setEqualizerEnabled(false);
-            m_equalizerError = error;
-            emit soundControlsChanged();
-            return;
-        }
-        samples = effects.processed();
-    }
-    if (media != m_activePlayer) return;
-    if (m_waveVisualActive) analyzeWaveAudio(buffer);
-    if (m_trackVisualActive) {
-        if (samples.isEmpty()) samples = AudioEffects::floatSamples(buffer);
-        m_spectrumTarget = AudioDsp::spectrum(reinterpret_cast<const float *>(samples.constData()),
-                                             buffer.frameCount(), buffer.format().channelCount(), buffer.format().sampleRate());
-    }
-}
-#endif
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-void SoundCloud::analyzeWaveAudio(const QAudioBuffer &buffer) {
-    if (!m_waveVisualActive || !buffer.isValid()) return;
-    const auto format = buffer.format();
-    if (format.sampleRate() <= 0 || format.channelCount() <= 0 || format.bytesPerSample() <= 0) return;
-    const auto *data = buffer.constData<char>();
-    // Downsample the analysis to <= 12 kHz; playback buffers remain untouched.
-    const int stride = qMax(1, (format.sampleRate() + 11999) / 12000);
-    const double step = double(stride) / format.sampleRate();
-    const double alpha = 1.0 - std::exp(-2.0 * 3.141592653589793 * 160.0 * step);
-    double energy = 0, lowEnergy = 0;
-    int count = 0;
-    for (int frame = 0; frame < buffer.frameCount(); frame += stride) {
-        double mono = 0;
-        for (int channel = 0; channel < qMin(format.channelCount(), 2); ++channel)
-            mono += format.normalizedSampleValue(data + frame * format.bytesPerFrame() + channel * format.bytesPerSample());
-        mono /= qMin(format.channelCount(), 2);
-        if (!std::isfinite(mono)) mono = 0;
-        m_waveLowPass += alpha * (mono - m_waveLowPass);
-        energy += mono * mono; lowEnergy += m_waveLowPass * m_waveLowPass; ++count;
-    }
-    if (!count) return;
-    const double rms = std::sqrt(energy / count), bass = std::sqrt(lowEnergy / count);
-    const double duration = double(buffer.frameCount()) / format.sampleRate();
-    const double baselineAlpha = 1.0 - std::exp(-duration / 0.65);
-    const bool onset = bass > qMax(0.025, m_waveBaseline * 1.5) && m_waveBeatClock.elapsed() > 180;
-    m_waveBaseline += baselineAlpha * (bass - m_waveBaseline);
-    m_waveTargetLevel = qMax(m_waveTargetLevel, qBound(0.0, rms * 3.2, 1.0));
-    m_waveTargetBass = qMax(m_waveTargetBass, qBound(0.0, bass * 5.0, 1.0));
-    if (onset) { m_waveTargetBeat = qBound(0.0, bass * 6.0, 1.0); m_waveBeatClock.restart(); }
-}
-#endif
-
 void SoundCloud::restoreWaveState(const QVariantMap &snapshot) {
+    m_progressStore.flush();
     const QString mode = snapshot.value("waveMode").toString();
     if (mode != "library" && mode != "discovery") return;
     m_familiarTracks = snapshot.value("waveFamiliar").toList().mid(0, 200);
@@ -2043,7 +1982,7 @@ void SoundCloud::retryWave() {
     refillWave();
 }
 void SoundCloud::scheduleWaveRefill() {
-    if (m_waveRetryAttempts >= 3) { set("waveBusy", false); set("waveError", "Не удалось загрузить рекомендации. Повторите позже."); return; }
+    if (m_waveRetryAttempts >= 3) { set("waveBusy", false); set("waveError", sangeTr("Не удалось загрузить рекомендации. Повторите позже.")); return; }
     if (m_waveMode != "discovery" || (!m_waveWaiting && !m_state.value("playbackActive").toBool())) return;
     // Retry quietly without hammering an exhausted graph or an unavailable service.
     const auto delay = qMax(qint64(qMin(60000, 3000 * (1 << qMin(m_waveRetryAttempts, 5)))),
@@ -2158,13 +2097,13 @@ void SoundCloud::refillWave() {
             m_waveRelatedNext.clear();
             m_waveLoadSeeds = !m_waveNext.isEmpty();
             scheduleWaveRefill();
-        } else set("waveError", "Добавьте любимые треки и попробуйте снова.");
+        } else set("waveError", sangeTr("Добавьте любимые треки и попробуйте снова."));
     };
     auto failed = [this, generation](QString) {
         if (generation != m_waveGeneration) return;
         set("waveBusy", false);
         if (m_waveMode == "discovery") scheduleWaveRefill();
-        else set("waveError", "Волна не загрузилась. Проверьте подключение и повторите.");
+        else set("waveError", sangeTr("Волна не загрузилась. Проверьте подключение и повторите."));
     };
     if (multiple) {
         auto rotated = m_waveSeeds;
@@ -2239,17 +2178,17 @@ void SoundCloud::saveTracksToPlaylist(const QVariantList &tracks, const QString 
     auto reject = [this, token](const QString &error) {
         if (token.isEmpty()) fail(error); else emit selectionSaved(token, false, error);
     };
-    if (m_playlistWriteBusy) { reject("Дождитесь завершения записи плейлиста."); return; }
-    if (!signedIn() || tracks.isEmpty()) { reject("Войдите в SoundCloud и выберите треки."); return; }
+    if (m_playlistWriteBusy) { reject(sangeTr("Дождитесь завершения записи плейлиста.")); return; }
+    if (!signedIn() || tracks.isEmpty()) { reject(sangeTr("Войдите в SoundCloud и выберите треки.")); return; }
     if (playlist.isEmpty() ? newTitle.trimmed().isEmpty() || newTitle.trimmed().size() > 255
                            : !playlist.startsWith("soundcloud:playlists:")) {
-        reject("Укажите плейлист или название длиной до 255 символов."); return;
+        reject(sangeTr("Укажите плейлист или название длиной до 255 символов.")); return;
     }
-    if (tracks.size() > 500) { reject("В плейлисте может быть не более 500 треков."); return; }
+    if (tracks.size() > 500) { reject(sangeTr("В плейлисте может быть не более 500 треков.")); return; }
     QJsonArray additions;
     for (const auto &value : tracks) {
         const auto id = urn(value.toMap());
-        if (!id.startsWith("soundcloud:tracks:")) { reject("Выбор содержит недоступную запись."); return; }
+        if (!id.startsWith("soundcloud:tracks:")) { reject(sangeTr("Выбор содержит недоступную запись.")); return; }
         additions.append(QJsonObject{{"urn", id}});
     }
     m_playlistWriteBusy = true;
@@ -2281,7 +2220,7 @@ void SoundCloud::saveTracksToPlaylist(const QVariantList &tracks, const QString 
             }
             if (present) { done({}); return; }
             if (updated.size() + additions.size() > 500) {
-                failed("В плейлисте может быть не более 500 треков. Изменения не сохранены."); return;
+                failed(sangeTr("В плейлисте может быть не более 500 треков. Изменения не сохранены.")); return;
             }
             for (const auto &entry : additions) updated.append(entry);
             request(apiPath("playlists", playlist), done, "PUT", {{"playlist", QJsonObject{{"tracks", updated}}}}, true, failed);
@@ -2331,7 +2270,7 @@ void SoundCloud::loadPlaylist(const QVariantMap &item, bool append) {
         if (!(system ? doc.object().value("tracks").isArray() : doc.isArray() || doc.object().value("collection").isArray())) {
             cancelCollectionSearch(); set("collectionSearchStatus", "error");
             set("playlistBusy", false); set("playlistHasMore", append && !m_playlistNext.isEmpty());
-            set("playlistError", "Не удалось загрузить список полностью. Повторите позже."); return;
+            set("playlistError", sangeTr("Не удалось загрузить список полностью. Повторите позже.")); return;
         }
         auto tracks = (append || station) ? m_state.value("playlistTracks").toList() : QVariantList{};
         QSet<QString> seen;
@@ -2371,305 +2310,6 @@ void SoundCloud::openPlaylist(const QVariantMap &item) {
     if (urn(item).isEmpty()) return;
     m_lastPath = apiPath("playlists", urn(item)) + "/tracks?linked_partitioning=true";
     set("heading", item.value("title")); collection(m_lastPath);
-}
-QString SoundCloud::enqueueTracks(const QVariantList &tracks) {
-    if (tracks.isEmpty()) return "Выберите треки.";
-    if (m_queue.size() + tracks.size() > 10000) return "В очереди может быть не более 10000 записей.";
-    for (const auto &track : tracks)
-        if (!urn(track.toMap()).startsWith("soundcloud:tracks:")) return "Выбор содержит недоступную запись.";
-    const bool hasCurrent = m_queueIndex >= 0 && m_queueIndex < m_queue.size();
-    int at = hasCurrent ? m_queueIndex + 1 : m_queue.size();
-    syncQueueOrder();
-    for (const auto &track : visibleTracks(tracks)) { m_queueIds.insert(at, m_nextQueueId++); auto manual = track.toMap(); manual.remove("scripAutomaticRecommendation"); manual["scripManualQueue"] = true; m_queue.insert(at++, manual); }
-    m_plannedId = -1;
-    if (hasCurrent) m_forceNext = true;
-    set("queue", m_queue); savePlayback(); prepareNext();
-    return {};
-}
-void SoundCloud::enqueue(const QVariantMap &item) {
-    if (previewHidden(item)) return;
-    if (!urn(item).startsWith("soundcloud:tracks:")) return;
-    auto manual = item; manual.remove("scripAutomaticRecommendation"); manual["scripManualQueue"] = true;
-    syncQueueOrder(); m_plannedId = -1;
-    if (m_queueIndex >= 0 && m_queueIndex < m_queue.size()) {
-        m_queueIds.insert(m_queueIndex + 1, m_nextQueueId++);
-        m_queue.insert(m_queueIndex + 1, manual);
-        m_forceNext = true;
-    } else {
-        m_queue.append(manual); m_queueIds.append(m_nextQueueId++);
-    }
-    set("queue", m_queue); savePlayback();
-    prepareNext();
-}
-void SoundCloud::play(const QVariantMap &item) {
-    if (previewHidden(item)) return;
-    stopWave();
-    if (item.value("kind").toString() == "playlist" || urn(item).startsWith("soundcloud:playlists:")) { openPlaylist(item); return; }
-    m_queue.clear(); resetQueueOrder();
-    for (const auto &entry : visibleTracks(m_state.value("tracks").toList())) if (urn(entry.toMap()).startsWith("soundcloud:tracks:")) m_queue.append(entry);
-    m_queueIndex = -1;
-    for (int i=0; i<m_queue.size(); ++i) if (urn(m_queue[i].toMap()) == urn(item)) m_queueIndex = i;
-    if (m_queueIndex < 0) { m_queue.prepend(item); m_queueIndex = 0; }
-    set("queue", m_queue); set("queueIndex", m_queueIndex); startTrack(item);
-}
-void SoundCloud::playQueue(int index) { if (index >= 0 && index < m_queue.size()) { m_waveWaiting = false; m_wavePreferenceWaiting = false; syncQueueOrder(); m_queueIndex = index; set("queueIndex", index); startTrack(m_queue[index].toMap()); } }
-void SoundCloud::moveQueue(int from, int to) {
-    if (from < 0 || to < 0 || from >= m_queue.size() || to >= m_queue.size() || from == to) return;
-    syncQueueOrder(); m_queueIds.move(from, to);
-    m_queue.move(from, to);
-    if (m_queueIndex == from) m_queueIndex = to;
-    else if (from < m_queueIndex && to >= m_queueIndex) --m_queueIndex;
-    else if (from > m_queueIndex && to <= m_queueIndex) ++m_queueIndex;
-    m_state["queueIndex"] = m_queueIndex;
-    m_state["queue"] = m_queue;
-    emit changed();
-    emit catalogChanged();
-    savePlayback();
-    prepareNext();
-}
-void SoundCloud::queueNext(int index) {
-    if (index < 0 || index >= m_queue.size() || index == m_queueIndex) return;
-    moveQueue(index, index < m_queueIndex ? m_queueIndex : m_queueIndex + 1);
-    m_forceNext = true;
-    prepareNext(); savePlayback();
-}
-void SoundCloud::rememberQueueEdit() {
-    syncQueueOrder(); m_undoQueue = m_queue; m_undoOrder = queueOrderSnapshot();
-    set("queueUndoAvailable", false);
-}
-void SoundCloud::undoQueueEdit() {
-    if (!m_state.value("queueUndoAvailable").toBool() || m_queueIds != m_undoAfterIds) return;
-    const int currentId = m_queueIds.value(m_queueIndex, -1);
-    const auto queue = m_undoQueue;
-    auto order = m_undoOrder;
-    const auto liveOrder = queueOrderSnapshot();
-    if (order.value("history").toList().value(order.value("cursor").toInt()).toInt() != currentId) {
-        for (const auto &key : {"history", "cursor", "visited", "planned", "forced"}) order[key] = liveOrder.value(key);
-    }
-    const auto ids = order.value("ids").toList();
-    int current = -1;
-    for (int i = 0; i < ids.size(); ++i) if (ids[i].toInt() == currentId) current = i;
-    if (currentId >= 0 && current < 0) return;
-    m_queue = queue; m_queueIndex = current;
-    restoreQueueOrder(order);
-    prunePreviewQueue();
-    finishQueueEdit();
-    if (order.value("forced").toBool()) { m_forceNext = true; savePlayback(); prepareNext(); }
-    set("queueUndoAvailable", false);
-}
-void SoundCloud::removeQueue(int index) {
-    if (index < 0 || index >= m_queue.size()) return;
-    rememberQueueEdit(); stopWave();
-    const bool removingCurrent = index == m_queueIndex;
-    const int successor = removingCurrent ? nextQueueIndex() : -1;
-    const int successorId = successor >= 0 && successor != index ? m_queueIds.value(successor) : -1;
-    syncQueueOrder(); m_queueIds.removeAt(index);
-    m_queue.removeAt(index);
-    m_undoAfterIds = m_queueIds; set("queueUndoAvailable", true);
-    if (m_queue.isEmpty()) {
-        m_queueIndex = -1;
-        set("queue", m_queue); set("queueIndex", m_queueIndex);
-        stopPlayback();
-        prepareNext();
-        return;
-    }
-    if (index < m_queueIndex) --m_queueIndex;
-    else if (removingCurrent) m_queueIndex = successorId >= 0 ? m_queueIds.indexOf(successorId)
-        : qMin(index, int(m_queue.size()) - 1);
-    set("queue", m_queue); set("queueIndex", m_queueIndex);
-    syncQueueOrder();
-    if (removingCurrent) { startTrack(m_queue[m_queueIndex].toMap()); }
-    else finishQueueEdit();
-    if (removingCurrent) prepareNext();
-}
-bool SoundCloud::queueHasDuplicates() const {
-    QSet<QString> seen;
-    for (const auto &entry : m_queue) {
-        const auto id = urn(entry.toMap());
-        if (id.isEmpty()) continue;
-        if (seen.contains(id)) return true;
-        seen.insert(id);
-    }
-    return false;
-}
-void SoundCloud::finishQueueEdit() {
-    // Freeze the edited wave snapshot; late recommendations must not undo the edit.
-    stopWave();
-    m_forceNext = false;
-    if (m_crossfadeStarted) finishCrossfade(false);
-    m_state["queueIndex"] = m_queueIndex;
-    set("queue", m_queue);
-    savePlayback();
-    prepareNext();
-}
-void SoundCloud::deduplicateQueue() {
-    if (!queueHasDuplicates()) return;
-    rememberQueueEdit();
-    const QString current = m_queueIndex >= 0 && m_queueIndex < m_queue.size() ? urn(m_queue[m_queueIndex].toMap()) : QString{};
-    syncQueueOrder();
-    QList<int> ids;
-    QSet<QString> seen;
-    QVariantList result;
-    int index = -1;
-    for (int i = 0; i < m_queue.size(); ++i) {
-        const auto id = urn(m_queue[i].toMap());
-        if (!id.isEmpty() && ((id == current && i != m_queueIndex) || seen.contains(id))) continue;
-        if (i == m_queueIndex) index = result.size();
-        result.append(m_queue[i]); ids.append(m_queueIds[i]);
-        if (!id.isEmpty()) seen.insert(id);
-    }
-    m_queue = result; m_queueIds = ids; m_queueIndex = index; syncQueueOrder();
-    finishQueueEdit();
-    m_undoAfterIds = m_queueIds; set("queueUndoAvailable", true);
-}
-void SoundCloud::clearQueueAfterCurrent() {
-    if (m_queueIndex < 0 || m_queueIndex >= m_queue.size()) return;
-    if (m_queueIndex + 1 >= m_queue.size()) { finishQueueEdit(); return; }
-    rememberQueueEdit();
-    syncQueueOrder(); m_queueIds = m_queueIds.mid(0, m_queueIndex + 1);
-    m_queue = m_queue.mid(0, m_queueIndex + 1); syncQueueOrder();
-    finishQueueEdit();
-    m_undoAfterIds = m_queueIds; set("queueUndoAvailable", true);
-}
-void SoundCloud::saveQueueAsPlaylist(const QString &title) {
-    if (!signedIn() || m_playlistWriteBusy || m_queue.isEmpty()) return;
-    set("queuePlaylistError", "");
-    if (title.trimmed().isEmpty() || title.trimmed().size() > 255) { set("queuePlaylistError", "Укажите название длиной до 255 символов."); return; }
-    if (m_queue.size() > 500) { set("queuePlaylistError", "SoundCloud допускает не более 500 треков в плейлисте. Очередь не сохранена."); return; }
-    QJsonArray tracks;
-    for (const auto &entry : m_queue) {
-        const auto id = urn(entry.toMap());
-        if (!id.startsWith("soundcloud:tracks:")) { set("queuePlaylistError", "В очереди есть недоступная запись. Очередь не сохранена."); return; }
-        tracks.append(QJsonObject{{"urn", id}});
-    }
-    const int generation = m_playlistOperationGeneration;
-    m_playlistWriteBusy = true; set("queuePlaylistBusy", true);
-    request("/playlists", [this, generation](QJsonDocument) {
-        if (generation != m_playlistOperationGeneration) return;
-        m_playlistWriteBusy = false; set("queuePlaylistBusy", false);
-        invalidatePlaylists(); emit queuePlaylistSaved();
-    }, "POST", {{"playlist", QJsonObject{{"title", title.trimmed()}, {"sharing", "private"}, {"set_type", "playlist"}, {"tracks", tracks}}}}, true,
-    [this, generation](QString error) {
-        if (generation != m_playlistOperationGeneration) return;
-        m_playlistWriteBusy = false; set("queuePlaylistBusy", false); set("queuePlaylistError", error);
-    });
-}
-// Queue row identities are independent of track URNs (duplicate rows are distinct).
-void SoundCloud::resetQueueOrder() {
-    m_undoQueue.clear(); m_undoAfterIds.clear(); set("queueUndoAvailable", false);
-    m_queueIds.clear(); m_history.clear(); m_visited.clear();
-    m_historyCursor = -1; m_plannedId = -1; m_followHistory = false;
-    syncQueueOrder();
-}
-void SoundCloud::syncQueueOrder() {
-    while (m_queueIds.size() < m_queue.size()) m_queueIds.append(m_nextQueueId++);
-    while (m_queueIds.size() > m_queue.size()) m_queueIds.removeLast();
-    const QSet<int> live(m_queueIds.begin(), m_queueIds.end());
-    m_visited.intersect(live);
-    for (int i = m_history.size() - 1; i >= 0; --i) {
-        if (live.contains(m_history[i])) continue;
-        m_history.removeAt(i);
-        if (i <= m_historyCursor) --m_historyCursor;
-    }
-    if (!live.contains(m_plannedId)) m_plannedId = -1;
-}
-void SoundCloud::recordQueueEntry() {
-    syncQueueOrder();
-    if (m_queueIndex < 0 || m_queueIndex >= m_queueIds.size()) return;
-    const int id = m_queueIds[m_queueIndex];
-    const bool replay = m_followHistory;
-    const bool transition = replay || m_historyCursor < 0 || m_history.value(m_historyCursor) != id;
-    if (m_followHistory) m_followHistory = false;
-    else if (m_historyCursor < 0 || m_history.value(m_historyCursor) != id) {
-        m_history = m_history.mid(0, m_historyCursor + 1);
-        m_history.append(id); m_historyCursor = m_history.size() - 1;
-        if (m_history.size() > 10000) { m_history.removeFirst(); --m_historyCursor; }
-    }
-    if (!replay && transition && m_visited.size() == m_queueIds.size() && id == m_plannedId) m_visited.clear();
-    m_visited.insert(id);
-    if (transition) m_plannedId = -1;
-}
-int SoundCloud::nextQueueIndex(bool natural) {
-    syncQueueOrder();
-    if (m_queueIndex < 0 || m_queueIndex >= m_queue.size()) return -1;
-    if (!m_waveMode.isEmpty()) return m_queueIndex + 1 < m_queue.size() ? m_queueIndex + 1 : -1;
-    if (natural && m_state.value("repeatMode").toInt() == 1) return m_queueIndex;
-    if (m_forceNext && m_queueIndex + 1 < m_queue.size()) return m_queueIndex + 1;
-    if (m_historyCursor + 1 < m_history.size()) return m_queueIds.indexOf(m_history[m_historyCursor + 1]);
-    const bool loop = m_state.value("repeatMode").toInt() == 2;
-    if (!m_state.value("shuffle").toBool())
-        return m_queueIndex + 1 < m_queue.size() ? m_queueIndex + 1 : loop ? 0 : -1;
-    if (m_queueIndex >= 0) m_visited.insert(m_queueIds[m_queueIndex]);
-    QList<int> candidates;
-    for (int id : m_queueIds) if (!m_visited.contains(id)) candidates.append(id);
-    if (candidates.isEmpty()) {
-        if (!loop) return -1;
-        candidates = m_queueIds;
-        if (candidates.size() > 1) candidates.removeAll(m_queueIds[m_queueIndex]);
-    }
-    if (!candidates.contains(m_plannedId))
-        m_plannedId = candidates[QRandomGenerator::global()->bounded(int(candidates.size()))];
-    return m_queueIds.indexOf(m_plannedId);
-}
-QVariantMap SoundCloud::queueOrderSnapshot() const {
-    const auto list = [](const auto &values) { QVariantList result; for (int id : values) result.append(id); return result; };
-    return {{"ids", list(m_queueIds)}, {"history", list(m_history)}, {"cursor", m_historyCursor},
-            {"visited", list(m_visited)}, {"planned", m_plannedId}, {"forced", m_forceNext}};
-}
-void SoundCloud::restoreQueueOrder(const QVariantMap &snapshot) {
-    resetQueueOrder();
-    const auto ids = snapshot.value("ids").toList();
-    if (ids.size() != m_queue.size() || ids.size() > 10000) { recordQueueEntry(); return; }
-    QList<int> restored;
-    QSet<int> unique;
-    for (const auto &value : ids) {
-        bool ok = false; const int id = value.toInt(&ok);
-        if (!ok || id <= 0 || id >= 1000000000 || unique.contains(id)) { recordQueueEntry(); return; }
-        unique.insert(id); restored.append(id);
-    }
-    m_queueIds = restored;
-    for (int id : restored) m_nextQueueId = qMax(m_nextQueueId, id + 1);
-    const auto history = snapshot.value("history").toList();
-    if (history.size() <= 10000) for (const auto &value : history)
-        if (unique.contains(value.toInt())) m_history.append(value.toInt());
-    m_historyCursor = qBound(-1, snapshot.value("cursor", -1).toInt(), int(m_history.size()) - 1);
-    for (const auto &value : snapshot.value("visited").toList())
-        if (unique.contains(value.toInt())) m_visited.insert(value.toInt());
-    m_plannedId = snapshot.value("planned", -1).toInt();
-    if (!unique.contains(m_plannedId)) m_plannedId = -1;
-    m_forceNext = snapshot.value("forced").toBool();
-    if (m_historyCursor < 0 || m_history[m_historyCursor] != m_queueIds.value(m_queueIndex)) recordQueueEntry();
-}
-
-void SoundCloud::next() { advancePlayback(false); }
-void SoundCloud::advancePlayback(bool natural) {
-    if (!natural && m_sleepAtEnd) cancelSleepTimer();
-    if (natural && m_waveMode.isEmpty() && m_state.value("repeatMode").toInt() == 1) {
-        if (player().isSeekable()) { seek(0); return; }
-        startTrack(m_state.value("current").toMap()); return;
-    }
-    if (!m_waveMode.isEmpty() && m_queueIndex + 1 >= m_queue.size()) { m_waveWaiting = true; set("playbackActive", true); refillWave(); return; }
-    if (m_queue.isEmpty()) { m_queueIndex = -1; set("queueIndex", -1); stopPlayback(); return; }
-    const int index = nextQueueIndex();
-    if (index >= 0) {
-        m_followHistory = !m_forceNext && m_historyCursor + 1 < m_history.size()
-            && m_queueIds.value(index) == m_history.value(m_historyCursor + 1);
-        if (m_followHistory) ++m_historyCursor;
-        playQueue(index);
-    } else {
-        pausePlayback();
-        if (m_crossfadeStarted) finishCrossfade();
-        player().stop(); set("playing", false); savePlayback();
-    }
-}
-void SoundCloud::previous() {
-    if (player().position() > 3000) { seek(0); return; }
-    if (!m_waveMode.isEmpty()) { if (m_queueIndex > 0) playQueue(m_queueIndex - 1); return; }
-    syncQueueOrder();
-    if (m_historyCursor > 0) {
-        --m_historyCursor; m_followHistory = true;
-        playQueue(m_queueIds.indexOf(m_history[m_historyCursor]));
-    }
 }
 void SoundCloud::togglePlayback() {
     if (m_state.value("playbackActive").toBool()) pausePlayback(); else resumePlayback();
@@ -2766,41 +2406,6 @@ void SoundCloud::applyPendingSeek() {
     savePlaybackPosition();
     emit playbackSeeked();
 }
-void SoundCloud::volume(double value) {
-    const double target = qBound(0.0, value, 1.0);
-    if (target == m_state.value("volume").toDouble()) return;
-    if (!std::isfinite(value)) return;
-    if (m_crossfadeStarted || m_sleepGain < 1.0) {
-        set("volume", target);
-        updateOutputVolume(target);
-        m_volumeSaveTimer.start();
-        return;
-    }
-    m_volumeFade.stop();
-    m_volumeFade.setStartValue(double(player().audioOutput()->volume()));
-    m_volumeFade.setEndValue(target);
-    m_volumeFade.start();
-    set("volume", target);
-    m_volumeSaveTimer.start();
-}
-void SoundCloud::setRepeat(bool enabled) { setRepeatMode(enabled ? 1 : 0); }
-void SoundCloud::setRepeatMode(int mode) {
-    if (mode < 0 || mode > 2) return;
-    m_state["repeat"] = mode == 1;
-    set("repeatMode", mode);
-    QSettings().setValue("player/repeatMode", mode);
-    prepareNext(); savePlayback();
-}
-void SoundCloud::setShuffle(bool enabled) {
-    if (m_state.value("shuffle").toBool() != enabled) {
-        syncQueueOrder(); m_visited.clear();
-        if (m_queueIndex >= 0) m_visited.insert(m_queueIds.value(m_queueIndex));
-        m_plannedId = -1;
-    }
-    set("shuffle", enabled); QSettings().setValue("player/shuffle", enabled);
-    prepareNext(); savePlayback();
-}
-
 QList<QPair<QString, QUrl>> SoundCloud::fullStreams(const QJsonObject &object) const {
     QList<QPair<QString, QUrl>> result;
     const QStringList keys = m_state.value("playbackQuality").toInt() == 1
@@ -2838,20 +2443,6 @@ void SoundCloud::updatePreloadPolicy() {
     prepareNext(true);
     if (preloadAllowed() && m_state.value("playing").toBool()) m_streamCache.warm(player().source());
 }
-void SoundCloud::setPlaybackQuality(int quality) {
-    quality = qBound(0, quality, 1);
-    if (quality == m_state.value("playbackQuality").toInt()) return;
-    set("playbackQuality", quality); QSettings().setValue("player/playbackQuality", quality);
-    updatePreloadPolicy();
-}
-void SoundCloud::setPreloadEnabled(bool enabled) {
-    set("preloadEnabled", enabled); QSettings().setValue("player/preloadEnabled", enabled);
-    updatePreloadPolicy();
-}
-void SoundCloud::setPreloadWifiOnly(bool enabled) {
-    set("preloadWifiOnly", enabled); QSettings().setValue("player/preloadWifiOnly", enabled);
-    updatePreloadPolicy();
-}
 bool SoundCloud::canResumePlayback() const {
     return !m_state.value("current").toMap().isEmpty() || (m_queueIndex >= 0 && m_queueIndex < m_queue.size()) || !m_waveMode.isEmpty();
 }
@@ -2870,154 +2461,6 @@ bool SoundCloud::canGoPrevious() const {
         && (position() > 3000 || (!m_waveMode.isEmpty() ? m_queueIndex > 0 : m_historyCursor > 0));
 }
 
-void SoundCloud::updateAudioDevice() {
-#ifndef Q_OS_ANDROID
-    const auto outputs = QMediaDevices::audioOutputs();
-    auto selected = QMediaDevices::defaultAudioOutput();
-    QVariantList devices{QVariantMap{{"id", QString{}}, {"label", QString{}}}};
-    bool found = m_audioDeviceId.isEmpty();
-    for (const auto &device : outputs) {
-        const auto id = QString::fromLatin1(device.id().toBase64());
-        devices.append(QVariantMap{{"id", id}, {"label", device.description()}});
-        if (id == m_audioDeviceId) {
-            selected = device;
-            found = true;
-        }
-    }
-    if (m_audio.device() != selected) {
-        m_playerEffects.clear();
-        m_spareEffects.clear();
-        m_audio.setDevice(selected);
-        m_preloadAudio.setDevice(selected);
-    }
-    set("audioDevices", devices);
-    set("audioDevice", found ? m_audioDeviceId : QString{});
-    set("audioDeviceUnavailable", !found);
-#endif
-}
-void SoundCloud::setAudioDevice(const QString &id) {
-#ifndef Q_OS_ANDROID
-    const auto devices = m_state.value("audioDevices").toList();
-    if (std::none_of(devices.begin(), devices.end(), [&id](const QVariant &entry) {
-        return entry.toMap().value("id").toString() == id;
-    })) return;
-    m_audioDeviceId = id;
-    QSettings().setValue("player/audioDevice", id);
-    updateAudioDevice();
-#else
-    Q_UNUSED(id);
-#endif
-}
-void SoundCloud::updateOutputVolume(double level) {
-    const double mix = m_crossfadeStarted ? m_crossfade.currentValue().toDouble() : 1.0;
-    player().audioOutput()->setVolume(level * m_sleepGain * mix);
-    m_preloadPlayer->audioOutput()->setVolume(level * m_sleepGain * (1.0 - mix));
-    m_playerEffects.setVolume(m_player.audioOutput()->volume());
-    m_spareEffects.setVolume(m_sparePlayer.audioOutput()->volume());
-}
-void SoundCloud::startSleepTimer(int minutes, bool fade) {
-    if (minutes < 0 || minutes > 1440 ||
-        (minutes == 0 && m_state.value("current").toMap().isEmpty())) return;
-    if (minutes == 0 && m_crossfadeStarted) finishCrossfade();
-    m_volumeFade.stop();
-    m_sleepDuration = qint64(minutes) * 60000;
-    m_sleepAtEnd = minutes == 0;
-    m_sleepFade = fade;
-    m_sleepGain = 1.0;
-    m_sleepClock.start();
-    set("sleepAtEnd", m_sleepAtEnd);
-    set("sleepRemaining", minutes > 0 ? minutes * 60 : -1);
-    if (minutes > 0) m_sleepTimer.start();
-    else m_sleepTimer.stop();
-    updateOutputVolume(volumeLevel());
-}
-void SoundCloud::cancelSleepTimer() {
-    m_sleepTimer.stop();
-    m_sleepAtEnd = false;
-    m_sleepDuration = 0;
-    m_sleepGain = 1.0;
-    set("sleepRemaining", -1);
-    set("sleepAtEnd", false);
-    updateOutputVolume(volumeLevel());
-}
-void SoundCloud::updateSleepTimer() {
-    const auto remaining = m_sleepDuration - m_sleepClock.elapsed();
-    if (remaining <= 0) {
-        finishSleepTimer();
-        return;
-    }
-    set("sleepRemaining", (remaining + 999) / 1000);
-    if (m_sleepFade && remaining <= 10000) {
-        m_sleepGain = remaining / 10000.0;
-        updateOutputVolume(volumeLevel());
-    }
-}
-void SoundCloud::finishSleepTimer() {
-    const bool atEnd = m_sleepAtEnd;
-    pausePlayback();
-    cancelSleepTimer();
-    if (atEnd && player().isSeekable()) seek(0);
-}
-void SoundCloud::clearLoop() {
-    m_loopStart = m_loopEnd = -1;
-    set("loopStart", -1);
-    set("loopEnd", -1);
-}
-void SoundCloud::setLoopPoint(bool end) {
-    if (!player().isSeekable() || m_state.value("current").toMap().isEmpty()) return;
-    const auto point = player().position();
-    if (end) {
-        if (m_loopStart < 0 || point - m_loopStart < 500) return;
-        m_loopEnd = point;
-        set("loopEnd", point);
-        seek(m_loopStart);
-    } else {
-        clearLoop();
-        m_loopStart = point;
-        set("loopStart", point);
-    }
-}
-bool SoundCloud::loopAt(qint64 point) {
-    if (m_sleepAtEnd || m_loopEnd < 0 || point < m_loopEnd || !player().isSeekable()) return false;
-    seek(m_loopStart);
-    return true;
-}
-void SoundCloud::saveMoment(int index, const QString &name) {
-    if (m_controlsTrack.isEmpty() || !player().isSeekable() || name.trimmed().isEmpty()) return;
-    if (!m_moments.contains(m_controlsTrack) && m_moments.size() >= 256) return;
-    auto &moments = m_moments[m_controlsTrack];
-    const auto label = name.trimmed().left(80);
-    if (index == -1 && moments.size() < 64)
-        moments.append(QVariantMap{{"label", label}, {"position", player().position()}});
-    else if (index >= 0 && index < moments.size()) {
-        auto moment = moments[index].toMap();
-        moment["label"] = label;
-        moments[index] = moment;
-    } else return;
-    set("moments", moments);
-}
-void SoundCloud::removeMoment(int index) {
-    auto it = m_moments.find(m_controlsTrack);
-    if (it == m_moments.end() || index < 0 || index >= it->size()) return;
-    it->removeAt(index);
-    set("moments", *it);
-    if (it->isEmpty()) m_moments.erase(it);
-}
-void SoundCloud::setCrossfade(bool enabled) {
-    setCrossfadeSeconds(enabled ? (m_crossfadeSeconds > 0 ? m_crossfadeSeconds : 3) : 0);
-}
-void SoundCloud::setCrossfadeSeconds(int seconds) {
-#ifndef Q_OS_ANDROID
-    m_crossfadeSeconds = qBound(0, seconds, 12);
-    QSettings settings;
-    settings.setValue("player/crossfadeSeconds", m_crossfadeSeconds);
-    settings.setValue("player/crossfade", m_crossfadeSeconds > 0);
-    set("crossfade", m_crossfadeSeconds > 0);
-    set("crossfadeSeconds", m_crossfadeSeconds);
-#else
-    Q_UNUSED(seconds);
-#endif
-}
 void SoundCloud::startTrack(const QVariantMap &track, bool autoplay, qint64 position, bool recovery) {
     const bool hidden = previewHidden(track);
     prunePreviewQueue();
@@ -3078,8 +2521,8 @@ void SoundCloud::startTrack(const QVariantMap &track, bool autoplay, qint64 posi
     set("current", track); set("position", position); set("duration", track.value("duration")); set("buffering", true);
     savePlayback();
     set("playbackAccess", track.value("access").toString());
-    if (track.value("access").toString() == "preview") { set("playbackActive", false); set("buffering", false); failAndroidRestore(); fail("Доступен только короткий фрагмент. Откройте трек на SoundCloud."); return; }
-    if (track.value("access").toString() == "blocked" || track.value("streamable") == false) { set("playbackActive", false); set("buffering", false); failAndroidRestore(); fail("Этот трек недоступен для воспроизведения через API."); return; }
+    if (track.value("access").toString() == "preview") { set("playbackActive", false); set("buffering", false); failAndroidRestore(); fail(sangeTr("Доступен только короткий фрагмент. Откройте трек на SoundCloud.")); return; }
+    if (track.value("access").toString() == "blocked" || track.value("streamable") == false) { set("playbackActive", false); set("buffering", false); failAndroidRestore(); fail(sangeTr("Этот трек недоступен для воспроизведения через API.")); return; }
     if (prepared) {
         set("buffering", player().mediaStatus() != QMediaPlayer::BufferedMedia && player().mediaStatus() != QMediaPlayer::LoadedMedia);
         if (m_restoringPlayback && (player().mediaStatus() == QMediaPlayer::LoadedMedia || player().mediaStatus() == QMediaPlayer::BufferedMedia)) {
@@ -3109,8 +2552,8 @@ void SoundCloud::startTrack(const QVariantMap &track, bool autoplay, qint64 posi
             }
             m_startupPending = false; set("playbackActive", false); set("buffering", false); failAndroidRestore();
             fail(m_previewStreamAvailable
-                ? "SoundCloud предоставил только короткий фрагмент трека. Полная версия сейчас недоступна."
-                : "SoundCloud не предоставил доступный аудиопоток.");
+                ? sangeTr("SoundCloud предоставил только короткий фрагмент трека. Полная версия сейчас недоступна.")
+                : sangeTr("SoundCloud не предоставил доступный аудиопоток."));
             return;
         }
         nextStream(generation, "initial");
@@ -3178,7 +2621,7 @@ void SoundCloud::skipFailedPlayback() {
         advancePlayback(false); // A broken track must not obey repeat-one.
     } else {
         pausePlayback();
-        fail("Не удалось восстановить воспроизведение. Попробуйте другой трек или повторите позже.");
+        fail(sangeTr("Не удалось восстановить воспроизведение. Попробуйте другой трек или повторите позже."));
     }
 }
 void SoundCloud::startupStage(const char *stage) {
@@ -3220,7 +2663,7 @@ void SoundCloud::resolveStream(const QUrl &url, int generation, int redirects) {
         observeRate(reply, "streams");
         startupStage("stream_resolve_response");
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status == 429) { m_startupPending = false; set("playbackActive", false); set("buffering", false); failAndroidRestore(); fail("SoundCloud ограничил запросы. Повторите позже."); return; }
+        if (status == 429) { m_startupPending = false; set("playbackActive", false); set("buffering", false); failAndroidRestore(); fail(sangeTr("SoundCloud ограничил запросы. Повторите позже.")); return; }
         if (reply->error() != QNetworkReply::NoError || status >= 400) { nextStream(generation, "resolve_error"); return; }
         auto redirect = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
         if (!redirect.isEmpty()) { resolveStream(url.resolved(redirect), generation, redirects + 1); return; }
@@ -3240,7 +2683,7 @@ void SoundCloud::loadFollowings() {
 void SoundCloud::loadFollowingPage(const QString &path) {
     if (m_followPages.contains(path)) {
         set("followingsLoading", false);
-        fail("SoundCloud вернул повторную страницу подписок. Повторите попытку.");
+        fail(sangeTr("SoundCloud вернул повторную страницу подписок. Повторите попытку."));
         return;
     }
     m_followPages.insert(path);
@@ -3260,7 +2703,7 @@ void SoundCloud::loadFollowingPage(const QString &path) {
     });
 }
 void SoundCloud::toggleFollow(const QVariantMap &user) {
-    if (!signedIn()) { fail("Войдите в SoundCloud, чтобы подписаться на исполнителя."); return; }
+    if (!signedIn()) { fail(sangeTr("Войдите в SoundCloud, чтобы подписаться на исполнителя.")); return; }
     const auto id = urn(user);
     if (!id.startsWith("soundcloud:users:") || id == urn(m_state.value("profile").toMap())) return;
     if (!m_state.value("followingsReady").toBool()) { loadFollowings(); return; }
@@ -3290,7 +2733,7 @@ void SoundCloud::toggleFollow(const QVariantMap &user) {
 }
 void SoundCloud::like(const QVariantMap &item) {
     if (urn(item).startsWith("soundcloud:playlists:") || urn(item).startsWith("soundcloud:system-playlists:")) { likeCollection(item); return; }
-    if (!m_state.value("signedIn").toBool()) { fail("Войдите в аккаунт, чтобы менять избранное."); return; }
+    if (!m_state.value("signedIn").toBool()) { fail(sangeTr("Войдите в аккаунт, чтобы менять избранное.")); return; }
     const auto id = urn(item); if (!id.startsWith("soundcloud:tracks:")) return; const bool liked = withLikeState(item).value("user_favorite").toBool();
     auto pending = m_state.value("likePending").toMap();
     if (pending.value(id).toBool()) return;
@@ -3304,19 +2747,19 @@ void SoundCloud::like(const QVariantMap &item) {
         confirmEngagementCount(item, false, liked);
         m_likeOverrides.insert(id, !liked);
         if (liked) m_likedTracks.remove(id); else m_likedTracks.insert(id);
-        refreshLikeStates();
+        refreshLikeStates({id});
         m_firstLikes = {};
         m_listings.remove("/me/likes/tracks?limit=30&linked_partitioning=true");
         savePlayback();
     }, liked ? "DELETE" : "POST", {}, true, [this, id, generation](QString message) {
         if (generation != m_likeGeneration) return;
         auto pending = m_state.value("likePending").toMap(); pending.remove(id); set("likePending", pending);
-        refreshLikeStates(); fail(message);
+        refreshLikeStates({id}); fail(message);
     });
 }
 void SoundCloud::createPlaylist(const QString &title, bool includeCurrent) {
-    if (!m_state.value("signedIn").toBool()) { fail("Сначала войдите в SoundCloud."); return; }
-    if (title.trimmed().isEmpty()) { fail("Укажите название плейлиста."); return; }
+    if (!m_state.value("signedIn").toBool()) { fail(sangeTr("Сначала войдите в SoundCloud.")); return; }
+    if (title.trimmed().isEmpty()) { fail(sangeTr("Укажите название плейлиста.")); return; }
     QJsonObject playlist{{"title", title.trimmed()}, {"sharing", "private"}};
     if (includeCurrent && !m_state.value("current").toMap().isEmpty()) playlist["tracks"] = QJsonArray{QJsonObject{{"urn", urn(m_state.value("current").toMap())}}};
     request("/playlists", [this](QJsonDocument) { browse("playlists", {}, true); }, "POST", {{"playlist", playlist}});
@@ -3328,251 +2771,6 @@ void SoundCloud::openExternal(const QString &value) {
     if (url.scheme() == "https" && (soundcloud || updates)) QDesktopServices::openUrl(url);
 }
 void SoundCloud::copyText(const QString &text) { QGuiApplication::clipboard()->setText(text); }
-
-void SoundCloud::checkForUpdates(bool manual) {
-    if (m_state.value("updateChecking").toBool() || m_state.value("updateDownloading").toBool() || m_state.value("updateInstalling").toBool()) return;
-    set("updateError", ""); set("updateManual", manual); set("updateChecking", true);
-    set("updateAvailable", false); set("updateResult", "Проверяем обновления…");
-    QNetworkRequest req(QUrl("https://api.github.com/repos/sykia/sange/releases/latest"));
-    req.setRawHeader("Accept", "application/vnd.github+json"); req.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
-    req.setRawHeader("User-Agent", "Sange-update-checker"); req.setTransferTimeout(15000);
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    auto *reply = m_network->get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, manual] {
-        reply->deleteLater(); set("updateChecking", false);
-        auto updateFailure = [this, manual](const QString &message) {
-            set("updateAvailable", false); set("updateReady", false);
-            m_updateAsset = {}; m_updateDigest.clear(); m_updateVersion.clear(); m_updateExpectedSize = -1;
-            m_updateReadyVersion.clear(); m_updateReadyName.clear(); m_updateReadyDigest.clear();
-            if (manual) set("updateError", message); set("updateResult", "Ошибка проверки");
-        };
-        const QUrl responseUrl = reply->url();
-        if (reply->error() != QNetworkReply::NoError || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200 || responseUrl.scheme() != "https" || responseUrl.host() != "api.github.com" || responseUrl.port() != -1 || !responseUrl.userInfo().isEmpty()) { updateFailure("Не удалось проверить обновления. Проверьте подключение к GitHub."); return; }
-        if (reply->bytesAvailable() > 1024 * 1024) { updateFailure("Ответ сервиса обновлений слишком велик."); return; }
-        QJsonParseError parseError; const auto doc = QJsonDocument::fromJson(reply->read(1024 * 1024), &parseError);
-        if (parseError.error != QJsonParseError::NoError || !doc.isObject()) { updateFailure("Сервис обновлений вернул некорректный ответ."); return; }
-        const auto release = doc.object(); const QString tag = release.value("tag_name").toString();
-        const QString remote = tag.startsWith('v') ? tag.mid(1) : tag;
-        const auto latest = QVersionNumber::fromString(remote), current = QVersionNumber::fromString(QCoreApplication::applicationVersion());
-        if (latest.isNull() || current.isNull()) { updateFailure("Не удалось определить версии приложения."); return; }
-        const bool newerThanCurrent = QVersionNumber::compare(latest, current) > 0;
-        bool sameReadyRelease = m_state.value("updateReady").toBool() && m_updateReadyVersion == remote && newerThanCurrent;
-        if (!sameReadyRelease) {
-            m_updatePath.clear(); m_updateReadyVersion.clear(); m_updateReadyName.clear(); m_updateReadyDigest.clear();
-            set("updateReady", false);
-            m_updateAsset = {}; m_updateDigest.clear(); m_updateExpectedSize = -1;
-        } else {
-            m_updateVersion = remote; m_updateDigest = m_updateReadyDigest;
-        }
-        set("latestVersion", remote); set("updateAvailable", newerThanCurrent);
-        set("updateUrl", "https://github.com/sykia/sange/releases/latest");
-        if (QVersionNumber::compare(latest, current) <= 0) { set("updateResult", "Установлена последняя версия"); return; }
-        QString suffix;
-#ifdef Q_OS_ANDROID
-        suffix = "-Android-universal.apk";
-#elif defined(Q_OS_WIN)
-        suffix = "-Windows-x64.exe";
-#elif defined(Q_OS_MACOS)
-        suffix = "-macOS-" + QSysInfo::buildCpuArchitecture() + ".dmg";
-#elif defined(Q_OS_LINUX)
-        if (QFileInfo::exists("/etc/arch-release")) suffix = "-x86_64.pkg.tar.zst";
-        else if (QFileInfo::exists("/etc/debian_version")) suffix = "-amd64.deb";
-        else { updateFailure("Автообновление поддерживает Arch Linux и Debian."); return; }
-#else
-        updateFailure("Обновление для этой платформы не поддерживается."); return;
-#endif
-        bool matchingAsset = false;
-        for (const auto &entry : release.value("assets").toArray()) {
-            const auto asset = entry.toObject(); const QString name = asset.value("name").toString();
-            if (name.endsWith(suffix)) matchingAsset = true;
-            const QUrl url(asset.value("browser_download_url").toString());
-            const QString digest = asset.value("digest").toString();
-            const auto sizeValue = asset.value("size");
-            const double size = sizeValue.toDouble(-1);
-            const QString lowerDigest = digest.toLower();
-            if (name.isEmpty() || QFileInfo(name).fileName() != name || name == "." || name == ".." || !name.endsWith(suffix) || sizeValue.isNull() || size <= 0 || size > 1024.0*1024*1024 || qFloor(size) != size ||
-                !lowerDigest.startsWith("sha256:") || lowerDigest.size() != 71 ||
-                !QRegularExpression("^sha256:[0-9a-f]{64}$").match(lowerDigest).hasMatch() ||
-                url.scheme() != "https" || url.host() != "github.com" || url.port() != -1 || !url.userInfo().isEmpty() ||
-                !url.path().startsWith("/sykia/sange/releases/download/")) continue;
-            if (sameReadyRelease && (m_updateReadyName != name || m_updateReadyDigest != lowerDigest || m_updateExpectedSize != qint64(size))) {
-                m_updatePath.clear(); m_updateReadyVersion.clear(); m_updateReadyName.clear(); m_updateReadyDigest.clear();
-                set("updateReady", false); sameReadyRelease = false;
-            }
-            m_updateAsset = asset; m_updateDigest = lowerDigest; m_updateExpectedSize = qint64(size); m_updateVersion = remote;
-            set("updateResult", "Доступна версия " + remote); set("updateError", ""); return;
-        }
-        if (matchingAsset) {
-            updateFailure("Не удалось проверить файл обновления для этой системы.");
-        } else {
-            set("updateAvailable", false); set("updateReady", false);
-            m_updateAsset = {}; m_updateDigest.clear(); m_updateVersion.clear(); m_updateExpectedSize = -1;
-            set("updateError", ""); set("updateResult", "Обновление для этой системы пока недоступно");
-        }
-    });
-}
-
-void SoundCloud::downloadUpdate() {
-    if (!m_state.value("updateAvailable").toBool() || m_updateReply || m_state.value("updateDownloading").toBool() || m_state.value("updateInstalling").toBool() || m_updateAsset.isEmpty()) return;
-    const QUrl url(m_updateAsset.value("browser_download_url").toString());
-    if (url.scheme() != "https" || url.host() != "github.com" || url.port() != -1 || !url.userInfo().isEmpty() || !url.path().startsWith("/sykia/sange/releases/download/") || m_updateVersion != m_state.value("latestVersion").toString()) { set("updateError", "Источник или версия файла обновления не разрешены."); return; }
-    const QString dir = QStandardPaths::writableLocation(
-#ifdef Q_OS_ANDROID
-        QStandardPaths::AppDataLocation
-#else
-        QStandardPaths::CacheLocation
-#endif
-    ) + "/updates";
-    if (!QDir().mkpath(dir)) { set("updateError", "Не удалось создать каталог для обновления."); return; }
-    m_updatePath = dir + "/" + QFileInfo(m_updateAsset.value("name").toString()).fileName();
-    m_updateFile = new QSaveFile(m_updatePath, this);
-    if (!m_updateFile->open(QIODevice::WriteOnly)) { delete m_updateFile; m_updateFile = nullptr; set("updateError", "Не удалось подготовить файл обновления."); return; }
-    m_updateHash = std::make_unique<QCryptographicHash>(QCryptographicHash::Sha256);
-    m_updateReceived = 0; set("updateDownloaded", 0); set("updateTotal", m_updateExpectedSize); set("updateReady", false); set("updateError", ""); set("updateDownloading", true); set("updateResult", "Скачивание обновления…");
-    QNetworkRequest req(url); req.setTransferTimeout(60000);
-    // Скачиваем исходный пакет: размер и SHA-256 в релизе относятся к его байтам.
-    req.setRawHeader("Accept-Encoding", "identity");
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    m_updateReply = m_network->get(req);
-    connect(m_updateReply, &QNetworkReply::metaDataChanged, this, [this] {
-        if (!m_updateReply) return;
-        const QUrl finalUrl = m_updateReply->url();
-        if (finalUrl.scheme() != "https" || finalUrl.port() != -1 || !finalUrl.userInfo().isEmpty() ||
-            !(finalUrl.host() == "github.com" || finalUrl.host().endsWith(".githubusercontent.com"))) {
-            set("updateError", "Сервер перенаправил загрузку на запрещённый адрес."); cancelUpdateDownload(); return;
-        }
-        // Размер промежуточного ответа перенаправления не относится к файлу обновления.
-        // Само перенаправление проверяется политикой Qt; адрес и размер итогового
-        // ответа проверяем при получении его метаданных.
-        const int status = m_updateReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status != 200) return;
-        const auto length = m_updateReply->header(QNetworkRequest::ContentLengthHeader);
-        if (length.isValid()) {
-            bool valid = false; const qint64 n = length.toString().toLongLong(&valid);
-            // Qt обозначает неизвестный размер значением -1 (например, при chunked).
-            // В этом случае проверяем реальные байты и SHA-256 после загрузки.
-            if (!valid || n < -1 || n == 0 || n > 1024LL*1024*1024 || (n > 0 && m_updateExpectedSize >= 0 && n != m_updateExpectedSize)) {
-                set("updateError", "Сервер указал некорректный размер обновления."); cancelUpdateDownload(); return;
-            }
-        }
-    });
-    connect(m_updateReply, &QNetworkReply::readyRead, this, [this] {
-        if (!m_updateReply || !m_updateFile) return;
-        while (m_updateReply && m_updateFile && m_updateReply->bytesAvailable() > 0) {
-            const QByteArray chunk = m_updateReply->read(256 * 1024);
-            if (chunk.isEmpty()) break;
-            if (m_updateReceived > 1024LL*1024*1024 - chunk.size() || (m_updateExpectedSize >= 0 && chunk.size() > m_updateExpectedSize - m_updateReceived)) { set("updateError", "Файл превышает допустимый размер."); cancelUpdateDownload(); return; }
-            qint64 written = 0;
-            while (written < chunk.size()) { const qint64 n = m_updateFile->write(chunk.constData() + written, chunk.size() - written); if (n <= 0) break; written += n; }
-            if (written != chunk.size()) { set("updateError", "Не удалось записать файл обновления."); cancelUpdateDownload(); return; }
-            m_updateHash->addData(chunk); m_updateReceived += chunk.size();
-        }
-    });
-    disconnect(&m_updateProgressTimer, nullptr, this, nullptr);
-    connect(&m_updateProgressTimer, &QTimer::timeout, this, [this] {
-        set("updateDownloaded", m_updateReceived); set("updateTotal", m_updateExpectedSize);
-    });
-    m_updateProgressTimer.start(150);
-    connect(m_updateReply, &QNetworkReply::finished, this, [this] {
-        auto *reply = qobject_cast<QNetworkReply *>(sender());
-        if (!reply || m_updateReply != reply) return;
-        m_updateProgressTimer.stop();
-        if (reply && m_updateFile) {
-            while (reply->bytesAvailable() > 0) {
-                const QByteArray tail = reply->read(256 * 1024);
-                if (tail.isEmpty() || m_updateReceived > 1024LL*1024*1024-tail.size() || (m_updateExpectedSize >= 0 && tail.size() > m_updateExpectedSize-m_updateReceived)) { set("updateError", "Не удалось записать все данные обновления."); break; }
-                qint64 written = 0;
-                while (written < tail.size()) { const qint64 n = m_updateFile->write(tail.constData() + written, tail.size() - written); if (n <= 0) break; written += n; }
-                if (written != tail.size()) { set("updateError", "Не удалось записать все данные обновления."); break; }
-                m_updateHash->addData(tail); m_updateReceived += tail.size();
-            }
-        }
-        const int status = reply ? reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() : 0;
-        const bool ok = m_state.value("updateError").toString().isEmpty() && reply && reply->error() == QNetworkReply::NoError && status == 200 && m_updateExpectedSize > 0 && m_updateReceived == m_updateExpectedSize &&
-            ("sha256:" + QString::fromLatin1(m_updateHash->result().toHex()) == m_updateDigest);
-        m_updateHash.reset();
-        m_updateReply = nullptr;
-        set("updateDownloaded", m_updateReceived); set("updateTotal", m_updateExpectedSize);
-        if (!ok) {
-            if (m_updateFile) { m_updateFile->cancelWriting(); delete m_updateFile; m_updateFile = nullptr; }
-            set("updateDownloading", false); set("updateAvailable", true);
-            if (m_state.value("updateError").toString().isEmpty()) set("updateError", reply && reply->error() != QNetworkReply::NoError ? "Ошибка сети при скачивании обновления." : (m_updateReceived != m_updateExpectedSize ? "Обновление скачалось не полностью." : "Контрольная сумма SHA-256 не совпадает."));
-            set("updateResult", "Ошибка или отмена скачивания"); if (reply) reply->deleteLater(); return;
-        }
-        const bool committed = m_updateFile && m_updateFile->commit(); delete m_updateFile; m_updateFile = nullptr;
-        set("updateDownloading", false);
-        if (!committed) { set("updateError", "Не удалось сохранить проверенное обновление."); set("updateResult", "Ошибка сохранения файла"); }
-        else { m_updateReadyVersion = m_updateVersion; m_updateReadyName = m_updateAsset.value("name").toString(); m_updateReadyDigest = m_updateDigest; set("updateReady", true); set("updateResult", "Обновление скачано и проверено"); }
-        if (reply) reply->deleteLater();
-    });
-}
-
-void SoundCloud::cancelUpdateDownload() {
-    if (!m_updateReply) return;
-    m_updateProgressTimer.stop(); auto *reply = m_updateReply; m_updateReply = nullptr;
-    disconnect(reply, nullptr, this, nullptr); reply->abort(); reply->deleteLater();
-    if (m_updateFile) { m_updateFile->cancelWriting(); delete m_updateFile; m_updateFile = nullptr; }
-    m_updateHash.reset();
-    set("updateDownloading", false); set("updateReady", false); set("updateResult", "Скачивание отменено"); if (m_state.value("updateError").toString().isEmpty()) set("updateError", "");
-}
-
-void SoundCloud::installUpdate() {
-    if (!m_state.value("updateReady").toBool() || m_state.value("updateInstalling").toBool() || m_updateReply || m_state.value("updateChecking").toBool() || m_updateReadyVersion != m_state.value("latestVersion").toString() || m_updateReadyVersion != m_updateVersion || m_updateReadyDigest != m_updateDigest || m_updateReadyName != m_updateAsset.value("name").toString()) return;
-    QFile file(m_updatePath);
-    if (!file.open(QIODevice::ReadOnly) || (m_updateExpectedSize >= 0 && file.size() != m_updateExpectedSize) || file.size() <= 0 || file.size() > 1024LL*1024*1024) { set("updateReady", false); set("updateError", "Проверенный файл обновления недоступен или повреждён."); set("updateResult", "Ошибка проверки файла"); return; }
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    while (!file.atEnd()) { const auto chunk = file.read(256 * 1024); if (chunk.isEmpty() && file.error() != QFile::NoError) break; hash.addData(chunk); }
-    if (file.error() != QFile::NoError || !file.atEnd()) { set("updateReady", false); set("updateError", "Не удалось полностью прочитать проверенный файл обновления."); set("updateResult", "Ошибка проверки файла"); return; }
-    if ("sha256:" + QString::fromLatin1(hash.result().toHex()) != m_updateDigest) { set("updateReady", false); set("updateError", "Контрольная сумма файла изменилась. Установка заблокирована."); set("updateResult", "Ошибка проверки файла"); return; }
-    set("updateInstalling", true); set("updateResult", "Передача системному установщику…");
-#ifdef Q_OS_ANDROID
-    const jint result = QJniObject::callStaticMethod<jint>("org/scrip/app/ApkInstaller", "install", "(Landroid/content/Context;Ljava/lang/String;)I", QNativeInterface::QAndroidApplication::context().object(), QJniObject::fromString(m_updatePath).object());
-    set("updateInstalling", false);
-    if (result == 1) { set("updateResult", "Разрешите установку Sange в настройках Android, затем нажмите «Установить сейчас» ещё раз."); set("updateError", "Нужно разрешить установку приложений из этого источника."); }
-    else if (result == 2) { set("updateResult", "Открыт системный установщик Android. Подтвердите или отмените установку там."); set("updateError", ""); }
-    else { set("updateResult", "Не удалось открыть системный установщик Android."); set("updateError", "Android не открыл системный установщик APK."); }
-#elif defined(Q_OS_WIN)
-    qint64 installerPid = 0;
-    if (!QProcess::startDetached(m_updatePath, {}, QFileInfo(m_updatePath).absolutePath(), &installerPid)) {
-        set("updateInstalling", false); set("updateError", "Не удалось открыть мастер установки Windows."); set("updateResult", "Ошибка запуска установщика");
-    } else {
-        set("updateError", "");
-        set("updateResult", "Мастер установки Windows открыт. Завершите его; результат будет проверен при следующем запуске.");
-        HANDLE installer = OpenProcess(SYNCHRONIZE, FALSE, DWORD(installerPid));
-        if (installer) {
-            auto *watcher = new QTimer(this); watcher->setInterval(500);
-            connect(watcher, &QTimer::timeout, this, [this, watcher, installer] {
-                if (WaitForSingleObject(installer, 0) != WAIT_OBJECT_0) return;
-                watcher->stop(); watcher->deleteLater(); CloseHandle(installer);
-                set("updateInstalling", false);
-                set("updateResult", "Мастер установки закрыт. Результат обновления проверится при следующем запуске.");
-            });
-            watcher->start();
-        } else {
-            set("updateResult", "Мастер установки открыт. Завершите его; перезапустите Sange после установки или отмены.");
-        }
-    }
-#elif defined(Q_OS_MACOS)
-    const bool opened = QDesktopServices::openUrl(QUrl::fromLocalFile(m_updatePath));
-    set("updateInstalling", false);
-    set("updateError", opened ? QString{} : QStringLiteral("Не удалось открыть образ обновления macOS."));
-    set("updateResult", opened ? QStringLiteral("Образ открыт. Завершите Sange и перенесите новую версию в Applications, затем запустите её.")
-                                : QStringLiteral("Ошибка открытия образа обновления"));
-#elif defined(Q_OS_LINUX)
-    const bool arch = m_updateReadyName.endsWith(".pkg.tar.zst");
-    const QFileInfo packageInfo(m_updatePath);
-    if (!packageInfo.isAbsolute() || packageInfo.fileName() != m_updateReadyName ||
-        (!arch && !m_updateReadyName.endsWith(".deb"))) {
-        set("updateInstalling", false); set("updateReady", false);
-        set("updateError", "Формат или путь пакета обновления недопустим."); set("updateResult", "Ошибка проверки пакета"); return;
-    }
-    auto *process = new QProcess(this);
-    if (!arch) { auto env = QProcessEnvironment::systemEnvironment(); env.insert("DEBIAN_FRONTEND", "noninteractive"); process->setProcessEnvironment(env); }
-    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError) { if (!process->property("updateTerminal").toBool()) { process->setProperty("updateTerminal", true); set("updateInstalling", false); set("updateError", "Не удалось запустить системный установщик."); set("updateResult", "Ошибка передачи установщику"); process->deleteLater(); } });
-    connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this, [this, process](int code, QProcess::ExitStatus status) { if (!process->property("updateTerminal").toBool()) { process->setProperty("updateTerminal", true); set("updateInstalling", false); if (code == 0 && status == QProcess::NormalExit) { set("updateError", ""); set("updateResult", "Установка завершена"); } else if (code == 126 && status == QProcess::NormalExit) { set("updateError", ""); set("updateResult", "Установка отменена пользователем."); } else { set("updateError", "Системный установщик не завершил установку."); set("updateResult", "Ошибка установки"); } process->deleteLater(); } });
-    process->start("pkexec", arch ? QStringList{"pacman", "--noconfirm", "-U", "--", m_updatePath} : QStringList{"apt-get", "install", "-y", "--", m_updatePath});
-#endif
-}
 
 void SoundCloud::holdPreloadedAudio(QMediaPlayer *media) {
     if (media != m_preloadPlayer || m_crossfadeStarted || media->mediaStatus() != QMediaPlayer::BufferedMedia ||
@@ -3610,56 +2808,6 @@ void SoundCloud::prepareNext(bool reset) {
         for (const auto &candidate : fullStreams(object)) m_preloadCandidates.append(candidate.second);
         prepareStream(QUrl{}, generation);
     }, "GET", {}, true, [](QString) {}, {}, 0, true);
-}
-void SoundCloud::finishCrossfade(bool prepare) {
-    m_crossfade.stop();
-    m_preloadPlayer->stop();
-    m_preloadPlayer->setSource(QUrl{});
-    m_crossfadeStarted = false;
-    updateOutputVolume(volumeLevel());
-    if (prepare) prepareNext();
-}
-void SoundCloud::beginCrossfade(int remainingMs) {
-#ifdef Q_OS_ANDROID
-    return;
-#endif
-    if (!preloadAllowed() || m_sleepAtEnd || m_loopEnd >= 0 ||
-        (remainingMs >= 0 && !m_crossfadeSeconds)) return;
-    if ((m_waveMode.isEmpty() && m_state.value("repeatMode").toInt() == 1) ||
-        m_preloadIndex != nextQueueIndex(true) || m_crossfadeStarted || m_queue.isEmpty() || m_preloadIndex < 0 || m_preloadIndex >= m_queue.size() ||
-        m_preloadPlayer->source().isEmpty() || m_preloadPlayer->error() != QMediaPlayer::NoError ||
-        (m_preloadPlayer->mediaStatus() != QMediaPlayer::BufferedMedia && m_preloadPlayer->mediaStatus() != QMediaPlayer::LoadedMedia) ||
-        urn(m_queue[m_preloadIndex].toMap()) != m_preloadUrn) return;
-    const QVariantMap nextTrack = m_queue[m_preloadIndex].toMap();
-    if (m_equalizerEnabled && (equalizerPermitted() || permitsEqualizer(nextTrack))) return;
-    clearLoop();
-    m_volumeFade.stop();
-    m_followHistory = !m_forceNext && m_historyCursor + 1 < m_history.size()
-        && m_queueIds.value(m_preloadIndex) == m_history.value(m_historyCursor + 1);
-    if (m_followHistory) ++m_historyCursor;
-    m_queueIndex = m_preloadIndex; recordQueueEntry();
-    set("queueIndex", m_queueIndex); set("queue", m_queue);
-    set("current", nextTrack); set("position", 0); set("duration", nextTrack.value("duration")); set("buffering", false);
-    m_forceNext = false;
-    ++m_playGeneration; ++m_preloadGeneration;
-    m_streamCandidates.clear(); m_streamCandidateIndex = -1; m_previewStreamAvailable = false;
-    m_startupClock.start(); m_lastStartupMs = 0; m_startupInitialPosition = 0;
-    m_startupPending = true; m_startupAudible = false; m_startupUsedPreload = true;
-    m_startupSourceSet = true; m_startupLoadedLogged = false; m_preloadedRetryUsed = false;
-    QMediaPlayer *incoming = m_preloadPlayer;
-    std::swap(m_activePlayer, m_preloadPlayer);
-    m_preloadUrn.clear(); m_preloadIndex = -1;
-    m_crossfadeStarted = true;
-    m_crossfade.setDuration(remainingMs > 0 ? remainingMs : qMax(1, m_crossfadeSeconds) * 1000);
-    m_crossfade.setStartValue(0.0);
-    m_crossfade.setEndValue(1.0);
-    m_crossfade.setCurrentTime(0);
-    updateOutputVolume(volumeLevel());
-    m_streamCache.suspend();
-    incoming->play();
-    m_streamCache.warm(incoming->source());
-    m_crossfade.start();
-    savePlayback();
 }
 void SoundCloud::prepareStream(const QUrl &url, int generation, int redirects) {
     if (generation != m_preloadGeneration || !preloadAllowed()) return;

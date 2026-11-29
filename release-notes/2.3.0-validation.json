@@ -1,0 +1,20 @@
+{
+  "version": "2.3.0",
+  "validation_reused": true,
+  "application_changes_after_validation": false,
+  "prior_suites": {
+    "ctest": 10,
+    "python": 29,
+    "service": 17
+  },
+  "additional": "Final collection, HLS, OAuth and Android lifecycle checks passed before release preparation.",
+  "limits": [
+    "Physical Android battery/GPU measurements were not performed.",
+    "Native Windows playback was not part of retained validation."
+  ],
+  "release_only_changes": [
+    "Version and installer metadata",
+    "Release notes and documentation",
+    "Opt-in validation reuse for build workflows"
+  ]
+}

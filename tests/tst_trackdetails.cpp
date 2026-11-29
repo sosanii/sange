@@ -102,6 +102,20 @@ private slots:
         QVERIFY(TrackWaveform::decode(png(2,1025)).isNull());
         QCOMPARE(TrackWaveform::decode(png(4096,128)).width(), 2048);
     }
+    void recoloringReusesGeometry() {
+        TrackWaveform wave;
+        wave.m_image = TrackWaveform::decode(png(2048,256));
+        wave.tint();
+        const auto restingKey = wave.m_masks[0].cacheKey();
+        const auto levels = wave.m_levels;
+        wave.m_ink = Qt::red; wave.m_accent = Qt::blue; wave.tint();
+        QCOMPARE(wave.m_masks[0].cacheKey(), restingKey);
+        QCOMPARE(wave.m_levels, levels);
+        wave.m_detailed = true; wave.tint();
+        QVERIFY(!wave.m_masks[1].isNull());
+        wave.m_detailed = false; wave.tint();
+        QCOMPARE(wave.m_masks[0].cacheKey(), restingKey);
+    }
     void outwardMask() {
         TrackWaveform wave;
         wave.m_image = QImage(160, 40, QImage::Format_ARGB32);

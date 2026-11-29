@@ -213,6 +213,35 @@ private:
         file.write(QJsonDocument(QJsonObject{{"client_id", "test-client"}, {"client_secret", "test-secret"}, {"redirect_uri", QString("http://127.0.0.1:%1/callback").arg(callbackPort)}}).toJson());
     }
 private slots:
+    void backendMessagesFollowLanguageAndKeepServiceDetailsSeparate() {
+        const auto savedLanguage = QSettings().value("interface/language");
+        LanguageController language;
+        language.setLanguage("en");
+        QCoreApplication::installTranslator(&language);
+        const auto restore = qScopeGuard([&] {
+            QCoreApplication::removeTranslator(&language);
+            QSettings().setValue("interface/language", savedLanguage);
+        });
+        Network net; SoundCloud sc(nullptr, &net, secrets);
+        QCOMPARE(sc.state().value("status").toString(), QString("Connect SoundCloud"));
+        QCOMPARE(sc.validateTrackFilters({{"durationFrom", "bad"}}).value("error").toString(),
+                 QString("Duration: enter whole seconds from 0 to 2147483"));
+        sc.set("configured", false); // Keep startup auto-connect out of this isolated request.
+        net.responses = {{401, R"({"error":"invalid_client","error_description":"Ошибка сервиса / service detail"})"}};
+        QString error;
+        sc.token(QUrlQuery{}, false, SoundCloud::TokenFlow::ClientCredentials, [] {},
+                 [&](QString message) { error = message; });
+        QTRY_VERIFY(!error.isEmpty());
+        QVERIFY(error.startsWith("SoundCloud did not issue a token (HTTP 401)."));
+        QVERIFY(!error.contains("Ошибка сервиса"));
+        const auto details = sc.state().value("serviceErrorDetails").toMap();
+        QCOMPARE(details.value("httpStatus").toInt(), 401);
+        QCOMPARE(details.value("serviceCode").toString(), QString("invalid_client"));
+        QCOMPARE(details.value("serviceMessage").toString(), QString("Ошибка сервиса / service detail"));
+        language.setLanguage("ru");
+        QCOMPARE(sc.validateTrackFilters({{"durationFrom", "bad"}}).value("error").toString(),
+                 QString("Длительность: укажите целые секунды от 0 до 2147483"));
+    }
     void apiRelayPreservesAuthAndCanonicalPagination() {
         Network net; SoundCloud sc(nullptr, &net, secrets);
         sc.set("configured", true); sc.m_access = "private-test-token";
@@ -1328,17 +1357,27 @@ private slots:
         QVERIFY(loaded["access_token"].toString().isEmpty());
         QVERIFY(loaded["refresh_token"].toString().isEmpty());
     }
+    void hostileOAuthErrorDoesNotExposeBody_data() {
+        QTest::addColumn<QByteArray>("body");
+        QTest::newRow("mixed-credentials") << QByteArray(R"({"error_description":"private-server-detail","access_token":"private-token"})");
+        QTest::newRow("standard-error-with-credentials") << QByteArray(R"({"error":"invalid_client","error_description":"private-server-detail","access_token":"private-token"})");
+        QTest::newRow("unknown-error-code") << QByteArray(R"({"error":"private-code","error_description":"private-server-detail"})");
+        QTest::newRow("inline-authorization") << QByteArray(R"({"error":"invalid_client","error_description":"Authorization: Bearer private-token"})");
+        QTest::newRow("reflected-client-secret") << QByteArray(R"({"error":"invalid_client","error_description":"test-secret"})");
+    }
     void hostileOAuthErrorDoesNotExposeBody() {
+        QFETCH(QByteArray, body);
         QStringList logs;
         QVariantMap state;
         {
             CaptureMessages capture;
-            Network net; net.responses = {{400, "{\"error_description\":\"private-server-detail\",\"access_token\":\"private-token\"}"}};
+            Network net; net.responses = {{400, body}};
             SoundCloud sc(nullptr, &net, secrets);
             QTRY_VERIFY(!sc.state()["error"].toString().isEmpty());
             state = sc.state(); logs = capture.messages;
         }
         QVERIFY(!QJsonDocument::fromVariant(state).toJson().contains("private-"));
+        QVERIFY(!QJsonDocument::fromVariant(state).toJson().contains("test-secret"));
         QVERIFY(!logs.join('\n').contains("private-"));
         QVERIFY(!logs.join('\n').contains("test-secret"));
     }
@@ -1854,15 +1893,18 @@ private slots:
         sc.set("current", QVariantMap{{"urn", "soundcloud:tracks:checkpoint"}});
         sc.set("position", 12750);
         sc.savePlaybackPosition();
+        sc.m_progressStore.flush();
         QFile checkpoint(QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath("playback-progress.json"));
         QVERIFY(checkpoint.open(QIODevice::ReadWrite));
         QVERIFY(checkpoint.setFileTime(QDateTime::fromSecsSinceEpoch(946684800), QFileDevice::FileModificationTime));
         checkpoint.close();
         const auto writtenAt = QFileInfo(checkpoint).lastModified();
         for (int i = 0; i < 10; ++i) sc.savePlaybackPosition();
+        sc.m_progressStore.flush();
         QCOMPARE(QFileInfo(checkpoint).lastModified(), writtenAt);
         sc.set("position", 13000);
         sc.savePlaybackPosition();
+        sc.m_progressStore.flush();
         QVERIFY(QFileInfo(checkpoint).lastModified() > writtenAt);
     }
     void seekDuringLoadingOverridesRestoredPosition() {

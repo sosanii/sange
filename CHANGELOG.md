@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0 — November 29, 2026
+
+- Move DSP, FFT, processed audio output, playback checkpoints and Android notification artwork to dedicated workers.
+- Debounce collection filtering and sorting, preserve delegates, batch row notifications, and avoid repeated work during pagination and favorite updates.
+- Size artwork to its physical display size, cache waveform geometry, share HLS downloads, and avoid bulk comment loading when opening the Android player.
+- Add keyboard controls, keyboard help and consistent focus indicators on desktop and Android.
+- Refine queue inspection and update settings, expand English localization, and split backend/UI components without changing storage identities.
+- Restore saved sessions after keyring unlock and hide incomplete tracks outside global search.
+- Harden OAuth diagnostic handling and preserve safe service details separately from translated application messages.
+- Reuse the completed validation run for this release; do not repeat regression or installer suites.
+
 ## 2.2.0 — November 21, 2026
 
 - Make Android sheets follow touch directly, settle from release velocity, support header swipe dismissal and present album/playlist previews as one animated surface.

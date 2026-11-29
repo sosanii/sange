@@ -37,6 +37,9 @@ private:
     QPointer<QNetworkReply> m_reply;
     QUrl m_source;
     QImage m_image, m_remaining, m_played;
+    QImage m_masks[2];
+    QVector<qreal> m_levels;
+    qint64 m_maskSourceKey = 0;
     bool m_detailed = false;
     qreal m_progress = 0;
     QColor m_ink = Qt::gray, m_accent = Qt::white;

@@ -44,13 +44,13 @@ TestCase {
         const panel = createTemporaryObject(fixture, test, {width:372})
         compare(panel.rows.length, 3)
         panel.sortKey = "title"
-        compare(panel.rows[0].urn, "b")
+        tryVerify(() => panel.rows[0]?.urn === "b")
         compare(panel.rows[1].urn, "a"); compare(panel.rows[2].urn, "a")
         compare(mockBackend.catalogState.tracks[0].title, "Zulu")
-        panel.query = "Zulu"; compare(panel.rows.length, 2)
-        panel.query = "missing"; compare(panel.rows.length, 0)
+        panel.query = "Zulu"; tryVerify(() => panel.rows.length === 2)
+        panel.query = "missing"; tryVerify(() => panel.rows.length === 0)
         compare(mockBackend.requests, 0)
-        panel.catalogue = true; compare(panel.rows.length, 3)
+        panel.catalogue = true; tryVerify(() => panel.rows.length === 3)
         panel.contextKey = "other"; compare(panel.sortKey, "source"); compare(panel.query, "")
     }
     function test_layout_data() {
@@ -76,8 +76,8 @@ TestCase {
     function test_datesAndReverseOrderKeepMissingValuesLast() {
         mockBackend.catalogState = {tracks:[{title:"Missing"}, {title:"Newer", created_at:"2025-10-01T00:00:00Z"}, {title:"Older", created_at:"2020-01-01T00:00:00Z"}], hasMore:false}
         const panel = createTemporaryObject(fixture, test, {width:372})
-        panel.sortKey = "created_at"; compare(panel.rows[0].title, "Older"); compare(panel.rows[2].title, "Missing")
-        panel.descending = true; compare(panel.rows[0].title, "Newer"); compare(panel.rows[2].title, "Missing")
+        panel.sortKey = "created_at"; tryVerify(() => panel.rows[0]?.title === "Older"); compare(panel.rows[2].title, "Missing")
+        panel.descending = true; tryVerify(() => panel.rows[0]?.title === "Newer"); compare(panel.rows[2].title, "Missing")
     }
     function test_savedSearchScopesRenameAndDelete() {
         const panel = createTemporaryObject(fixture, test, {width:372})

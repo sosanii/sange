@@ -1,4 +1,5 @@
 #pragma once
+#include "backendmessages.h"
 #include <QObject>
 #include <QAbstractListModel>
 #include <QHash>
@@ -8,6 +9,7 @@
 #include "trackinfo.h"
 #include "streamcache.h"
 #include "audioeffects.h"
+#include "progressstore.h"
 #include <QVariantMap>
 #include <QNetworkAccessManager>
 #include <QMediaPlayer>
@@ -42,6 +44,7 @@ public:
     }
     QHash<int, QByteArray> roleNames() const override { return {{Qt::UserRole + 1, "modelData"}}; }
     void update(const QVariantList &items);
+    void append(const QVariantList &items);
     bool moveItem(int from, int to);
     bool removeItem(int index);
 private:
@@ -83,6 +86,12 @@ public:
     bool signedIn() const { return m_state.value("signedIn").toBool(); }
     bool seekable() const { return m_activePlayer->isSeekable(); }
     QVariantMap state() const;
+    QVariantMap playbackState() const {
+        QVariantMap result;
+        for (const auto *key : {"current", "position", "duration", "playing", "playbackActive", "buffering", "playbackQuality", "restoreCleared", "repeatMode", "shuffle", "queueIndex"})
+            result.insert(key, m_state.value(key));
+        return result;
+    }
     QVariantMap uiState() const {
         auto state = m_state;
         for (const auto *key : {"tracks", "playlistTracks", "queue", "home"}) state.remove(key);
@@ -101,9 +110,9 @@ public:
     QVariantMap commentsState() const { return m_comments; }
     Q_INVOKABLE QString trackAvailability(const QVariantMap &track) const {
         auto status = TrackInfo::availability(track);
-        if (status == "Полная версия") status.clear();
+        if (status == sangeTr("Полная версия")) status.clear();
         if (TrackInfo::text(track.value("sharing")) == "private")
-            status += (status.isEmpty() ? "" : " · ") + QString("Приватный");
+            status += (status.isEmpty() ? "" : " · ") + QString(sangeTr("Приватный"));
         return status;
     }
     Q_INVOKABLE QVariantList trackInfo(const QVariantMap &track) const { return TrackInfo::rows(track); }
@@ -333,7 +342,7 @@ private:
     void confirmEngagementCount(const QVariantMap &item, bool repost, bool wasSelected);
     QVariantMap withLikeState(QVariantMap track) const;
     QVariantList withLikeStates(QVariantList tracks) const;
-    void refreshLikeStates();
+    void refreshLikeStates(const QSet<QString> &changed = {});
     void syncLikes(const QString &path = "/me/likes/tracks?limit=200&linked_partitioning=true");
     void applyPendingSeek();
     void savePlayback();
@@ -387,6 +396,7 @@ private:
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     void analyzeWaveAudio(const QAudioBuffer &buffer);
     QAudioBufferOutput m_waveOutput, m_waveSpareOutput;
+    QMetaObject::Connection m_waveAnalysisConnections[2];
 #endif
     QTimer m_waveAudioTimer;
     QElapsedTimer m_waveBeatClock;
@@ -423,8 +433,16 @@ private:
     bool m_storageReady = false;
     QVariantMap m_state;
     TrackModel m_trackModel, m_playlistEditModel;
-    struct CachedListing { QVariantList tracks; QString next; };
+    struct CachedListing {
+        QVariantList tracks; QString next;
+        QHash<QString, QList<int>> positions;
+        int indexedCount = 0;
+    };
     QHash<QString, CachedListing> m_listings;
+    QSet<QString> m_collectionSeen;
+    int m_collectionSeenGeneration = -1, m_collectionSeenSize = -1;
+    int m_collectionAppendOffset = -1;
+    ProgressStore m_progressStore;
     QTimer m_saveTimer;
     QTimer m_volumeSaveTimer;
     bool m_restoreChecked = false, m_snapshotPlayback = false, m_homeLoaded = false;

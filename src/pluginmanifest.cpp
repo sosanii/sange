@@ -1,3 +1,4 @@
+#include "backendmessages.h"
 #include "pluginmanifest.h"
 #include <QHash>
 #include <QJsonArray>
@@ -56,13 +57,13 @@ bool dataDepth(const QJsonValue &value, int depth) {
 QString theme(const QJsonObject &o) {
     static const QRegularExpression color("^#[0-9a-fA-F]{6}\\z");
     if (!fields(o, {"accent", "covers", "coverRadius"}) || o.isEmpty())
-        return "Неизвестное поле темы.";
+        return sangeTr("Неизвестное поле темы.");
     if (o.contains("accent") && (!o["accent"].isString() || !color.match(o["accent"].toString()).hasMatch()))
-        return "Некорректный цвет.";
+        return sangeTr("Некорректный цвет.");
     if (o.contains("coverRadius") && !integer(o["coverRadius"], 0, 24))
-        return "Некорректный радиус.";
+        return sangeTr("Некорректный радиус.");
     if (o.contains("covers") && !QStringList{"artwork", "artist"}.contains(o["covers"].toString()))
-        return "Некорректный вид обложки.";
+        return sangeTr("Некорректный вид обложки.");
     return {};
 }
 const QStringList destinations{"likes", "history", "feed", "playlists", "profile", "search"};
@@ -157,20 +158,20 @@ QString legacy(const QJsonObject &o) {
     if (!fields(o, {"api", "id", "name", "groups"}, {"api", "id", "name", "groups"}) || !id(o["id"]) ||
         !text(o["name"], 48) || o["name"].toString().contains('<') || o["name"].toString().contains('>') ||
         !o["groups"].isArray())
-        return "Некорректный манифест v1.";
+        return sangeTr("Некорректный манифест v1.");
     const auto groups = o["groups"].toArray();
     if (groups.isEmpty() || groups.size() > 6)
-        return "Допустимо 1–6 групп.";
+        return sangeTr("Допустимо 1–6 групп.");
     for (auto v : groups) {
         if (!v.isObject())
-            return "Некорректная группа.";
+            return sangeTr("Некорректная группа.");
         auto g = v.toObject();
         if (!fields(g, {"label", "accent", "coverRadius", "covers", "page", "text", "buttons"}, {"label"}) ||
             !text(g["label"], 48))
-            return "Некорректная группа.";
+            return sangeTr("Некорректная группа.");
         for (auto key : {"label", "text"})
             if (g.contains(key) && (g[key].toString().contains('<') || g[key].toString().contains('>')))
-                return "Недопустимый текст v1.";
+                return sangeTr("Недопустимый текст v1.");
         QJsonObject t;
         for (auto k : {"accent", "covers", "coverRadius"})
             if (g.contains(k))
@@ -178,20 +179,20 @@ QString legacy(const QJsonObject &o) {
         if (!t.isEmpty() && !theme(t).isEmpty())
             return theme(t);
         if (g.contains("page") && !QStringList{"home", "profile"}.contains(g["page"].toString()))
-            return "Неизвестная страница.";
+            return sangeTr("Неизвестная страница.");
         if ((g.contains("text") || g.contains("buttons")) && !g.contains("page"))
-            return "Не указана страница.";
+            return sangeTr("Не указана страница.");
         if (g.contains("text") && !text(g["text"], 180))
-            return "Некорректный текст.";
+            return sangeTr("Некорректный текст.");
         if (g.contains("buttons") && (!g["buttons"].isArray() || g["buttons"].toArray().size() > 4))
-            return "Некорректные кнопки.";
+            return sangeTr("Некорректные кнопки.");
         for (auto b : g["buttons"].toArray()) {
             auto button = b.toObject();
             if (!b.isObject() || !fields(button, {"label", "action"}, {"label", "action"}) ||
                 !text(button["label"], 32) || button["label"].toString().contains('<') ||
                 button["label"].toString().contains('>') ||
                 !destinations.contains(button["action"].toString()))
-                return "Недопустимое действие v1.";
+                return sangeTr("Недопустимое действие v1.");
         }
     }
     return {};
@@ -251,23 +252,23 @@ QString commandPermission(const QString &c) {
 }
 Result parse(const QByteArray &bytes) {
     if (bytes.size() > 131072)
-        return {{}, "Файл превышает 128 КиБ."};
+        return {{}, sangeTr("Файл превышает 128 КиБ.")};
     QStringDecoder decoder(QStringDecoder::Utf8);
     const QString decoded = decoder(bytes);
     Q_UNUSED(decoded);
     if (decoder.hasError() || !Structure(bytes).check())
-        return {{}, "Неверный JSON, повторный ключ или глубина больше 16."};
+        return {{}, sangeTr("Неверный JSON, повторный ключ или глубина больше 16.")};
     QJsonParseError error;
     auto doc = QJsonDocument::fromJson(bytes, &error);
     if (error.error != QJsonParseError::NoError || !doc.isObject())
-        return {{}, "Ожидается JSON-объект."};
+        return {{}, sangeTr("Ожидается JSON-объект.")};
     return {doc.object(), validate(doc.object())};
 }
 QString validate(const QJsonObject &o) {
     if (o["api"] != 2)
-        return "Неподдерживаемая версия API.";
+        return sangeTr("Неподдерживаемая версия API.");
     if (o["kind"] != "declarative" && o["kind"] != "qml")
-        return "unsupported-runtime: неизвестная среда исполнения; поддерживаются declarative и qml.";
+        return sangeTr("unsupported-runtime: неизвестная среда исполнения; поддерживаются declarative и qml.");
     const QStringList required{"api",          "kind",        "id",       "name",          "version",
                                "requiresHost", "permissions", "settings", "contributions", "rules"};
     auto allowed = required;
@@ -275,23 +276,23 @@ QString validate(const QJsonObject &o) {
     if (!fields(o, allowed, required) || !id(o["id"]) || !text(o["name"], 48) ||
         !version(o["version"].toString()) || !range(o["requiresHost"]) ||
         (o.contains("description") && !text(o["description"], 1000, true)))
-        return "Некорректные поля манифеста v2.";
+        return sangeTr("Некорректные поля манифеста v2.");
     for (auto key : {"permissions", "settings", "contributions", "rules"})
         if (!o[key].isArray())
-            return "Ожидается массив.";
+            return sangeTr("Ожидается массив.");
     const QStringList permissions{"ui.panels",  "ui.theme", "player.observe", "player.control",
                                   "navigation", "storage",  "timers", "code.execute"};
     QSet<QString> grants;
     for (auto p : o["permissions"].toArray()) {
         if (!p.isString() || !permissions.contains(p.toString()) || grants.contains(p.toString()))
-            return "Неизвестное или повторное разрешение.";
+            return sangeTr("Неизвестное или повторное разрешение.");
         grants.insert(p.toString());
     }
     if ((o["kind"] == "qml") != grants.contains("code.execute"))
-        return "QML-плагину нужно разрешение code.execute (полный доступ).";
+        return sangeTr("QML-плагину нужно разрешение code.execute (полный доступ).");
     if (o.contains("dependencies") &&
         (!o["dependencies"].isArray() || o["dependencies"].toArray().size() > 8))
-        return "Некорректные зависимости.";
+        return sangeTr("Некорректные зависимости.");
     QSet<QString> deps;
     for (auto d : o["dependencies"].toArray()) {
         auto v = d.toObject();
@@ -299,12 +300,12 @@ QString validate(const QJsonObject &o) {
         r.remove("id");
         if (!d.isObject() || !fields(v, {"id", "min", "maxExclusive"}, {"id", "min", "maxExclusive"}) ||
             !id(v["id"]) || v["id"] == o["id"] || deps.contains(v["id"].toString()) || !range(r))
-            return "Некорректная зависимость.";
+            return sangeTr("Некорректная зависимость.");
         deps.insert(v["id"].toString());
     }
     if (o["settings"].toArray().size() > 16 || o["contributions"].toArray().size() > 8 ||
         o["rules"].toArray().size() > 16)
-        return "Превышен лимит раздела.";
+        return sangeTr("Превышен лимит раздела.");
     QHash<QString, QJsonObject> settings;
     for (auto v : o["settings"].toArray()) {
         auto s = v.toObject();
@@ -315,27 +316,27 @@ QString validate(const QJsonObject &o) {
         else if (type == "enum")
             keys.append("options");
         else if (type != "boolean")
-            return "Неизвестный тип настройки.";
+            return sangeTr("Неизвестный тип настройки.");
         if (!v.isObject() || !fields(s, keys, keys) || !id(s["id"]) ||
             settings.contains(s["id"].toString()) || !text(s["label"], 48))
-            return "Некорректная настройка.";
+            return sangeTr("Некорректная настройка.");
         if (type == "integer" &&
             (!integer(s["min"], -2147483647, 2147483647) || !integer(s["max"], -2147483647, 2147483647) ||
              s["min"].toDouble() > s["max"].toDouble()))
-            return "Некорректные пределы настройки.";
+            return sangeTr("Некорректные пределы настройки.");
         if (type == "enum") {
             auto a = s["options"].toArray();
             QSet<QString> unique;
             if (!s["options"].isArray() || a.isEmpty() || a.size() > 16)
-                return "Некорректные варианты настройки.";
+                return sangeTr("Некорректные варианты настройки.");
             for (auto item : a) {
                 if (!text(item, 48) || unique.contains(item.toString()))
-                    return "Некорректный вариант.";
+                    return sangeTr("Некорректный вариант.");
                 unique.insert(item.toString());
             }
         }
         if (!settingValue(s, s["default"]))
-            return "Некорректное значение по умолчанию.";
+            return sangeTr("Некорректное значение по умолчанию.");
         settings.insert(s["id"].toString(), s);
     }
     QSet<QString> timerIds;
@@ -344,59 +345,59 @@ QString validate(const QJsonObject &o) {
         const auto cmd = a["command"].toString();
         const auto perm = commandPermission(cmd);
         if (!v.isObject() || perm.isEmpty() || !grants.contains(perm))
-            return "Команда не разрешена манифестом.";
+            return sangeTr("Команда не разрешена манифестом.");
         QStringList keys{"command"};
         if (cmd == "player.seek") {
             keys.append("positionMs");
             if (!integer(a["positionMs"], 0, 9007199254740991.0))
-                return "Некорректная позиция.";
+                return sangeTr("Некорректная позиция.");
         }
         if (cmd == "player.seekRelative") {
             keys.append("offsetMs");
             if (!integer(a["offsetMs"], -9007199254740991.0, 9007199254740991.0))
-                return "Некорректное относительное смещение.";
+                return sangeTr("Некорректное относительное смещение.");
         }
         if (cmd == "player.volume") {
             keys.append("value");
             if (!a["value"].isDouble() || !std::isfinite(a["value"].toDouble()) ||
                 a["value"].toDouble() < 0.0 || a["value"].toDouble() > 1.0)
-                return "Громкость должна быть числом от 0 до 1.";
+                return sangeTr("Громкость должна быть числом от 0 до 1.");
         }
         if (cmd == "player.repeat" || cmd == "player.shuffle") {
             keys.append("enabled");
             if (!a["enabled"].isBool())
-                return "Ожидается bool.";
+                return sangeTr("Ожидается bool.");
         }
         if (cmd == "navigation.open") {
             keys.append("destination");
             if (!button || !destinations.contains(a["destination"].toString()))
-                return "Недопустимая навигация.";
+                return sangeTr("Недопустимая навигация.");
         }
         if (cmd.startsWith("timer.")) {
             keys.append("timerId");
             if (!id(a["timerId"]))
-                return "Некорректный таймер.";
+                return sangeTr("Некорректный таймер.");
             timerIds.insert(a["timerId"].toString());
             if (cmd == "timer.start") {
                 keys.append("minutesSetting");
                 auto st = settings.value(a["minutesSetting"].toString());
                 if (!button || st["type"] != "integer" || st["min"].toDouble() < 1 ||
                     st["max"].toDouble() > 180)
-                    return "Таймер требует настройку 1–180 минут и нажатие.";
+                    return sangeTr("Таймер требует настройку 1–180 минут и нажатие.");
             }
         }
         if (cmd.startsWith("storage.")) {
             keys.append("key");
             if (!id(a["key"]))
-                return "Некорректный ключ данных.";
+                return sangeTr("Некорректный ключ данных.");
             if (cmd == "storage.set") {
                 keys.append("value");
                 if (!a.contains("value") || !dataDepth(a["value"], 1))
-                    return "Значение данных отсутствует или превышает глубину 8.";
+                    return sangeTr("Значение данных отсутствует или превышает глубину 8.");
             }
         }
         if (!fields(a, keys, keys))
-            return "Некорректные аргументы команды.";
+            return sangeTr("Некорректные аргументы команды.");
         return {};
     };
     QSet<QString> contributions;
@@ -405,21 +406,21 @@ QString validate(const QJsonObject &o) {
         auto c = v.toObject();
         auto type = c["type"].toString();
         if (!v.isObject() || !id(c["id"]) || contributions.contains(c["id"].toString()))
-            return "Некорректный ID вклада.";
+            return sangeTr("Некорректный ID вклада.");
         contributions.insert(c["id"].toString());
         if (c.contains("enabledSetting") && (!settings.contains(c["enabledSetting"].toString()) ||
                                              settings[c["enabledSetting"].toString()]["type"] != "boolean"))
-            return "Неизвестный переключатель вклада.";
+            return sangeTr("Неизвестный переключатель вклада.");
         if (type == "runtime") {
             if (o["kind"] != "qml" || !fields(c, {"id", "type", "source", "enabledSetting"}, {"id", "type", "source"}) ||
                 !c["source"].isString() || c["source"].toString().trimmed().isEmpty() ||
                 c["source"].toString().toUtf8().size() > 128 * 1024)
-                return "Некорректный исполняемый QML-компонент.";
+                return sangeTr("Некорректный исполняемый QML-компонент.");
         } else if (type == "theme") {
             if (!grants.contains("ui.theme") || ++themes > 6 ||
                 !fields(c, {"id", "type", "values", "enabledSetting"}, {"id", "type", "values"}) ||
                 !c["values"].isObject() || !theme(c["values"].toObject()).isEmpty())
-                return "Некорректный вклад темы.";
+                return sangeTr("Некорректный вклад темы.");
         } else if (type == "panel") {
             if (!grants.contains("ui.panels") ||
                 !fields(c, {"id", "type", "slot", "title", "text", "buttons", "items", "enabledSetting"},
@@ -427,13 +428,13 @@ QString validate(const QJsonObject &o) {
                 !QStringList{"home.panels", "profile.panels", "player.tools"}.contains(
                     c["slot"].toString()) ||
                 !text(c["title"], 48) || (c.contains("text") && !text(c["text"], 1000, true)))
-                return "Некорректная панель.";
+                return sangeTr("Некорректная панель.");
             if (c.contains("buttons") && (!c["buttons"].isArray() || c["buttons"].toArray().size() > 4))
-                return "Некорректные кнопки.";
+                return sangeTr("Некорректные кнопки.");
             if (c.contains("items")) {
                 auto items = c["items"].toArray();
                 if (!c["items"].isArray() || items.size() > 8)
-                    return "Некорректные элементы панели.";
+                    return sangeTr("Некорректные элементы панели.");
                 for (auto itemValue : items) {
                     auto item = itemValue.toObject();
                     const auto type = item["type"].toString();
@@ -446,16 +447,16 @@ QString validate(const QJsonObject &o) {
                         !QStringList{"setting", "storage"}.contains(source) || !id(item["key"]) ||
                         !QStringList{"text", "boolean", "integer"}.contains(valueType) ||
                         !text(item["label"], 48) || (type == "toggle") != (valueType == "boolean"))
-                        return "Некорректная ссылка состояния.";
+                        return sangeTr("Некорректная ссылка состояния.");
                     if (source == "setting") {
                         const auto setting = settings.value(key);
                         const auto settingType = setting["type"].toString();
                         if (setting.isEmpty() || (valueType == "boolean" && settingType != "boolean") ||
                             (valueType == "integer" && settingType != "integer") ||
                             (valueType == "text" && settingType != "enum"))
-                            return "Ссылка панели не соответствует типу настройки.";
+                            return sangeTr("Ссылка панели не соответствует типу настройки.");
                     } else if (!grants.contains("storage")) {
-                        return "Для чтения storage нужно разрешение.";
+                        return sangeTr("Для чтения storage нужно разрешение.");
                     }
                 }
             }
@@ -463,13 +464,13 @@ QString validate(const QJsonObject &o) {
                 auto bt = b.toObject();
                 if (!b.isObject() || !fields(bt, {"label", "action"}, {"label", "action"}) ||
                     !text(bt["label"], 32))
-                    return "Некорректная кнопка.";
+                    return sangeTr("Некорректная кнопка.");
                 auto err = action(bt["action"], true);
                 if (!err.isEmpty())
                     return err;
             }
         } else
-            return "Неизвестный вклад.";
+            return sangeTr("Неизвестный вклад.");
     }
     QSet<QString> rules, expired;
     const QHash<QString, QHash<QString, int>> events{
@@ -491,14 +492,14 @@ QString validate(const QJsonObject &o) {
             !grants.contains(ev == "timer.expired" ? "timers" : "player.observe") ||
             !r["conditions"].isArray() || r["conditions"].toArray().size() > 4 || !r["actions"].isArray() ||
             r["actions"].toArray().isEmpty() || r["actions"].toArray().size() > 4)
-            return "Некорректное правило.";
+            return sangeTr("Некорректное правило.");
         rules.insert(r["id"].toString());
         for (auto condition : r["conditions"].toArray()) {
             auto c = condition.toObject();
             auto field = c["field"].toString();
             if (!condition.isObject() || !fields(c, {"field", "equals"}, {"field", "equals"}) ||
                 !events[ev].contains(field) || c["equals"].type() != events[ev][field])
-                return "Некорректное условие.";
+                return sangeTr("Некорректное условие.");
             if (ev == "timer.expired" && field == "timerId")
                 expired.insert(c["equals"].toString());
         }
@@ -510,7 +511,7 @@ QString validate(const QJsonObject &o) {
     }
     for (auto timer : timerIds)
         if (!expired.contains(timer))
-            return "Для таймера требуется правило timer.expired с его ID.";
+            return sangeTr("Для таймера требуется правило timer.expired с его ID.");
     return {};
 }
 QJsonObject migrateLegacy(const QJsonObject &document) {

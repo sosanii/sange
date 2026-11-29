@@ -63,7 +63,11 @@ QUrl StreamCacheWorker::source(const QUrl &remote) {
 }
 void StreamCacheWorker::suspend() {
     m_timer.stop(); m_root.clear(); m_pending.clear();
-    if (m_background) { auto reply = m_background; m_background.clear(); reply->abort(); }
+    if (m_background) {
+        auto reply = m_background; m_background.clear();
+        if (reply->property("demandWaiters").toInt() == 0) reply->abort();
+        else reply->setProperty("cancelWhenIdle", true);
+    }
 }
 void StreamCacheWorker::setBackgroundEnabled(bool enabled) {
     m_backgroundEnabled = enabled;
@@ -188,14 +192,38 @@ void StreamCacheWorker::fetch(const QString &key, QPointer<QTcpSocket> socket, Q
         }
         m_cache.remove(key);
     }
+    // Completed atomic objects can satisfy every waiter from one upstream GET.
+    // Preserve useful background bytes rather than aborting them on each read.
+    if (socket && !head && range.isEmpty()) {
+        if (auto existing = m_inflight.value(key); existing && !existing->isFinished()) {
+            existing->setProperty("demandWaiters", existing->property("demandWaiters").toInt() + 1);
+            ++m_foreground;
+            auto waiting = std::make_shared<bool>(true);
+            auto release = [this, waiting, existing] {
+                if (!*waiting) return;
+                *waiting = false; --m_foreground;
+                if (existing) {
+                    const int remaining = qMax(0, existing->property("demandWaiters").toInt() - 1);
+                    existing->setProperty("demandWaiters", remaining);
+                    if (!remaining && existing->property("cancelWhenIdle").toBool() && !existing->isFinished()) existing->abort();
+                }
+            };
+            connect(socket, &QTcpSocket::disconnected, this, release);
+            connect(existing, &QNetworkReply::finished, socket, [this, key, socket, attempt, existing, release] {
+                release();
+                if (!socket || socket->state() != QAbstractSocket::ConnectedState) return;
+                if (!m_resources.contains(key)) { respond(socket, 404, {}); return; }
+                if (!m_cache.contains(key) && !m_inflight.contains(key) && existing &&
+                    (existing->error() != QNetworkReply::NoError || existing->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() >= 400)) {
+                    respond(socket, 502, {}); return;
+                }
+                fetch(key, socket, {}, false, attempt);
+            });
+            return;
+        }
+    }
     const bool background = !socket;
     if (!background) ++m_foreground;
-    if (!background && m_background) {
-        auto reply = m_background; m_background.clear();
-        const auto interrupted = reply->property("cacheKey").toString();
-        if (!m_root.isEmpty() && !m_pending.contains(interrupted)) m_pending.prepend(interrupted);
-        reply->abort();
-    }
     QNetworkRequest request(m_resources.value(key).remote);
     request.setRawHeader("Accept-Encoding", "identity");
     if (request.url().host() == "scrip-auth.scrip-desktop-aca3d9.workers.dev")
@@ -205,6 +233,9 @@ void StreamCacheWorker::fetch(const QString &key, QPointer<QTcpSocket> socket, Q
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     if (!range.isEmpty()) request.setRawHeader("Range", range);
     auto *reply = head ? m_network.head(request) : m_network.get(request);
+    const bool shareable = !head && range.isEmpty() && (background ||
+        m_resources.value(key).remote.toString(QUrl::FullyEncoded) != m_resources.value(key).root || request.url().path().endsWith(".m3u8"));
+    if (shareable) m_inflight.insert(key, reply);
     reply->setProperty("sourceRoot", m_resources.value(key).root);
     if (background) { m_background = reply; reply->setProperty("cacheKey", key); }
 
@@ -251,6 +282,7 @@ void StreamCacheWorker::fetch(const QString &key, QPointer<QTcpSocket> socket, Q
     connect(reply, &QNetworkReply::readyRead, this, drain);
     connect(reply, &QNetworkReply::finished, this, [=, this] {
         drain();
+        if (m_inflight.value(key) == reply) m_inflight.remove(key);
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         bool lengthValid = true;
         if (!head && reply->hasRawHeader("Content-Length") && !reply->hasRawHeader("Content-Encoding")) {

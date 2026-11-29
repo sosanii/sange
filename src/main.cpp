@@ -118,6 +118,8 @@ int main(int argc, char *argv[])
         if (!linkServer.listen(socketName)) return EXIT_FAILURE;
     }
 #endif
+    LanguageController language;
+    app.installTranslator(&language);
     Diagnostics diagnostics;
     DnsRoute dnsRoute;
     SoundCloud soundcloud;
@@ -152,7 +154,7 @@ int main(int argc, char *argv[])
         if (!opened) soundcloud.browserFailed();
     });
     DiscordPresence discordPresence;
-    auto updateDiscord = [&] { discordPresence.updatePlayer(soundcloud.state()); };
+    auto updateDiscord = [&] { if (discordPresence.enabled() && discordPresence.available()) discordPresence.updatePlayer(soundcloud.playbackState()); };
     QObject::connect(&soundcloud, &SoundCloud::catalogChanged, &discordPresence, updateDiscord);
     QObject::connect(&soundcloud, &SoundCloud::progressChanged, &discordPresence, updateDiscord);
     updateDiscord();
@@ -167,8 +169,6 @@ int main(int argc, char *argv[])
 #ifdef Q_OS_ANDROID
     AndroidMedia androidMedia(&soundcloud, &artwork);
 #endif
-    LanguageController language;
-    app.installTranslator(&language);
 #ifndef Q_OS_ANDROID
     WindowEffects windowEffects;
 #endif

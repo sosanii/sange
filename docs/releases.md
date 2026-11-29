@@ -250,3 +250,22 @@ The published 2.2.0 combined audit (`44918241103`) passed all three jobs, includ
 For large unchanged dependency sources, `release-copy-asset.yml` copies an existing release asset directly inside GitHub, verifies the pinned SHA-256 before upload and checks the destination digest. It requires a draft destination and does not replace assets. Run `44918118248` verified this for the unchanged Qt 6.12.0 source archive from 2.1.0; this avoids local reuploads. Keep `SHA256SUMS` synchronized with the exact final asset set and omit signing sidecars and installer helper scripts.
 
 Anonymous public updater downloads for all six 2.2.0 packages passed size, redirect-host and SHA-256 checks in `44918938625`. Use `public-update-check.yml` (expected latest tag input) or `python scripts/verify_public_updates.py --tag v<version>` for this check. The workflow performs no compilation and retains JSON evidence. Prefer the hosted check if a local CDN route stalls; do not rebuild packages to investigate transfer speed.
+
+## Local optimization verification environment
+
+The cached Windows kit is Qt 6.12.0 while the current Linux host tools are Qt
+6.12.1. Their private QML AOT validation structures differ: host-generated
+`QTypeRevision` initializers do not compile against the cached target headers.
+Use matching host/target Qt tools for a production Windows build. The local
+`build/optimization-review/windows-bytecode.cmake` override permits C++ and QML
+bytecode cross-build verification without changing production CMake options;
+it is not evidence of native Windows or production AOT validation. The override
+is selected through `CMAKE_PROJECT_Sange_INCLUDE` in that local cache. Remove the
+override when restoring matching tools. Do not patch generated Qt headers or
+silently package this verification build as a release.
+
+Existing Android AVDs may contain lifecycle probe packages signed by another
+historical test key. Keep them intact. The optimization checks use a separate
+`build/optimization-review/avd/SangeOptimization.avd` image and the existing
+`build/android-lifecycle/test.keystore`. Run only one emulator on a selected
+port, and verify its package inventory before installing a smoke-test app.

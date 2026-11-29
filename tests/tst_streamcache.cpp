@@ -224,6 +224,43 @@ private slots:
         cache.discard(local); QVERIFY(cache.m_resources.isEmpty());
         reply->deleteLater();
     }
+    void foregroundSharesPartiallyDownloadedBackgroundSegment() {
+        QTcpServer upstream; QVERIFY(upstream.listen(QHostAddress::LocalHost));
+        QPointer<QTcpSocket> pending;
+        int requests = 0;
+        connect(&upstream, &QTcpServer::newConnection, this, [&] {
+            auto *socket = upstream.nextPendingConnection();
+            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                socket->readAll(); ++requests; pending = socket;
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nda");
+            });
+        });
+        StreamCacheWorker cache;
+        const QUrl remote(QString("http://127.0.0.1:%1/list.m3u8").arg(upstream.serverPort()));
+        const auto local = cache.source(remote);
+        cache.playlist("#EXTM3U\n#EXTINF:5,\npart.ts\n#EXT-X-ENDLIST\n", {remote, remote.toString(QUrl::FullyEncoded)});
+        cache.warm(local); cache.next();
+        QTRY_COMPARE(requests, 1);
+        const auto background = cache.m_background; QVERIFY(background);
+        QUrl segment = local; segment.setPath('/' + cache.m_children.value(remote.toString(QUrl::FullyEncoded)).first());
+        QNetworkAccessManager firstClient, secondClient;
+        auto *first = firstClient.get(QNetworkRequest(segment));
+        auto *second = secondClient.get(QNetworkRequest(segment));
+        QTest::qWait(100);
+        QCOMPARE(requests, 1); QCOMPARE(cache.m_background, background);
+        QVERIFY(!first->isFinished()); QVERIFY(!second->isFinished());
+        QCOMPARE(background->property("demandWaiters").toInt(), 2);
+        cache.setBackgroundEnabled(false);
+        QVERIFY(!cache.m_background);
+        QVERIFY(!background->isFinished()); // Both demand readers still need it.
+        QVERIFY(pending); pending->write("ta"); pending->disconnectFromHost();
+        QTRY_VERIFY(first->isFinished() && second->isFinished());
+        QCOMPARE(first->error(), QNetworkReply::NoError); QCOMPARE(second->error(), QNetworkReply::NoError);
+        QCOMPARE(first->readAll(), QByteArray("data")); QCOMPARE(second->readAll(), QByteArray("data"));
+        QCOMPARE(requests, 1);
+        first->deleteLater(); second->deleteLater();
+    }
     void disablingAbortsActiveBackground() {
         QTcpServer upstream; QVERIFY(upstream.listen(QHostAddress::LocalHost));
         StreamCacheWorker cache;

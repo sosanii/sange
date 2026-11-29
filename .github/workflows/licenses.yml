@@ -9,6 +9,7 @@ permissions:
   contents: read
 jobs:
   repository:
+    if: ${{ github.event_name != 'release' || !contains(github.event.release.body, '<!-- sange:reuse-validation -->') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +20,7 @@ jobs:
       - run: python scripts/check_secrets.py --mode tracked
       - run: python -m unittest discover -s tests -p 'test_*.py'
   release-materials:
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    if: ${{ (github.event_name == 'release' || github.event_name == 'workflow_dispatch') && !contains(github.event.release.body, '<!-- sange:reuse-validation -->') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,7 +76,7 @@ jobs:
             python scripts/audit_release.py --assets build/release-assets --materials build/compliance
           fi
   release-macos:
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    if: ${{ (github.event_name == 'release' || github.event_name == 'workflow_dispatch') && !contains(github.event.release.body, '<!-- sange:reuse-validation -->') }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

@@ -1,3 +1,4 @@
+#include "backendmessages.h"
 #include "plugins.h"
 #include "pluginmanifest.h"
 #include <QAtomicInt>
@@ -109,22 +110,22 @@ QString readFile(const QUrl &url, QByteArray *bytes) {
     if (url.isLocalFile() && url.host().isEmpty()) {
         name = url.toLocalFile();
         if (!QFileInfo(name).isFile())
-            return "Выберите обычный файл.";
+            return sangeTr("Выберите обычный файл.");
     }
 #ifdef Q_OS_ANDROID
     else if (url.scheme() == "content" && !url.authority().isEmpty()) {
         if (!readContentUri(url, bytes))
-            return "Не удалось прочитать файл через системный Android-провайдер.";
+            return sangeTr("Не удалось прочитать файл через системный Android-провайдер.");
         if (bytes->size() > 131072)
-            return "Файл превышает 128 КиБ.";
+            return sangeTr("Файл превышает 128 КиБ.");
         return {};
     }
 #endif
     else
-        return "Выберите локальный JSON-файл через системный диалог.";
+        return sangeTr("Выберите локальный JSON-файл через системный диалог.");
     QFile file(name);
     if (!file.open(QIODevice::ReadOnly))
-        return "Не удалось прочитать выбранный файл: " + file.errorString();
+        return sangeTr("Не удалось прочитать выбранный файл: ") + file.errorString();
     while (bytes->size() <= 131072) {
         const auto chunk = file.read(qMin<qint64>(16384, 131073 - bytes->size()));
         if (chunk.isEmpty())
@@ -132,9 +133,9 @@ QString readFile(const QUrl &url, QByteArray *bytes) {
         bytes->append(chunk);
     }
     if (file.error() != QFileDevice::NoError)
-        return "Ошибка чтения файла.";
+        return sangeTr("Ошибка чтения файла.");
     if (bytes->size() > 131072)
-        return "Файл превышает 128 КиБ.";
+        return sangeTr("Файл превышает 128 КиБ.");
     return {};
 }
 class ImportReader final : public QObject {
@@ -150,7 +151,7 @@ class ImportReader final : public QObject {
             result = PluginManifest::parse(bytes);
             error = result.error;
             if (error.isEmpty() && result.document["api"] != 2)
-                error = "Поддерживается только декларативный формат плагинов.";
+                error = sangeTr("Поддерживается только декларативный формат плагинов.");
         }
         readers.deref();
         emit finished(
@@ -241,7 +242,7 @@ Plugins::Plugins(QObject *parent) : QObject(parent) {
     if (QFileInfo::exists(canonicalPath)) {
         QFile file(canonicalPath);
         if (!file.open(QIODevice::ReadOnly) || file.size() > 16 * 1024 * 1024) {
-            m_error = "Не удалось прочитать реестр плагинов. Восстановите файл из резервной копии.";
+            m_error = sangeTr("Не удалось прочитать реестр плагинов. Восстановите файл из резервной копии.");
             return;
         }
         const auto bytes = file.readAll();
@@ -250,27 +251,27 @@ Plugins::Plugins(QObject *parent) : QObject(parent) {
         const auto doc = QJsonDocument::fromJson(bytes, &parseError);
         if (parseError.error != QJsonParseError::NoError || !doc.isObject() || doc.object()["format"] != 2 ||
             !doc.object()["entries"].isArray()) {
-            m_error = "Повреждён реестр плагинов. Автоматический откат запрещён; сохраните копию файла.";
+            m_error = sangeTr("Повреждён реестр плагинов. Автоматический откат запрещён; сохраните копию файла.");
             return;
         }
         m_revision = quint64(qMax<qint64>(0, doc.object()["registryRevision"].toInteger()));
         const auto rows = doc.object()["entries"].toArray();
         if (rows.size() > 24) {
-            m_error = "Реестр плагинов превышает лимит или содержит недопустимые записи.";
+            m_error = sangeTr("Реестр плагинов превышает лимит или содержит недопустимые записи.");
             return;
         }
         for (const auto value : rows) {
             const auto row = value.toObject().toVariantMap();
             if (!value.isObject() || !validRow(row) || indexOf(pluginId(row)) >= 0) {
                 entries.clear();
-                m_error = "Реестр плагинов содержит недопустимые записи. Плагины не активированы.";
+                m_error = sangeTr("Реестр плагинов содержит недопустимые записи. Плагины не активированы.");
                 return;
             }
             entries.append(row);
         }
         if (hasCycle(entries)) {
             entries.clear();
-            m_error = "В реестре обнаружен цикл зависимостей. Плагины не активированы.";
+            m_error = sangeTr("В реестре обнаружен цикл зависимостей. Плагины не активированы.");
             return;
         }
         reconcile();
@@ -287,7 +288,7 @@ Plugins::Plugins(QObject *parent) : QObject(parent) {
         sourceExists.append(source.exists());
         if (!source.exists()) { sourceBytes.append(QByteArray{}); continue; }
         if (!source.open(QIODevice::ReadOnly) || source.size() > 16 * 1024 * 1024) {
-            m_error = "Не удалось прочитать старый реестр плагинов; исходные данные сохранены.";
+            m_error = sangeTr("Не удалось прочитать старый реестр плагинов; исходные данные сохранены.");
             return;
         }
         sourceBytes.append(source.readAll());
@@ -323,8 +324,8 @@ Plugins::Plugins(QObject *parent) : QObject(parent) {
     appendSource(sourceBytes[0], true, sourceExists[0]);
     if (corrupt || entries.size() > 24 || hasCycle(entries)) {
         entries.clear();
-        m_error = "Старые реестры содержат повреждённые данные, конфликтующие копии или зависимости; "
-                  "исходники не изменены.";
+        m_error = sangeTr("Старые реестры содержат повреждённые данные, конфликтующие копии или зависимости; ") +
+                  sangeTr("исходники не изменены.");
         return;
     }
 
@@ -334,7 +335,7 @@ Plugins::Plugins(QObject *parent) : QObject(parent) {
         if (QFileInfo::exists(backupPath)) {
             QFile backup(backupPath);
             if (!backup.open(QIODevice::ReadOnly) || backup.readAll() != sourceBytes[i]) {
-                m_error = "Резервная копия старого реестра отличается; миграция остановлена без изменений.";
+                m_error = sangeTr("Резервная копия старого реестра отличается; миграция остановлена без изменений.");
                 entries.clear();
                 return;
             }
@@ -342,7 +343,7 @@ Plugins::Plugins(QObject *parent) : QObject(parent) {
             QSaveFile backup(backupPath);
             if (!backup.open(QIODevice::WriteOnly) || backup.write(sourceBytes[i]) != sourceBytes[i].size() ||
                 !backup.commit()) {
-                m_error = "Не удалось создать резервную копию старого реестра; миграция остановлена.";
+                m_error = sangeTr("Не удалось создать резервную копию старого реестра; миграция остановлена.");
                 entries.clear();
                 return;
             }
@@ -351,7 +352,7 @@ Plugins::Plugins(QObject *parent) : QObject(parent) {
     const auto error = save(entries);
     if (!error.isEmpty()) {
         entries.clear();
-        m_error = "Ошибка атомарной миграции реестра: " + error;
+        m_error = sangeTr("Ошибка атомарной миграции реестра: ") + error;
         return;
     }
     reconcile();
@@ -404,23 +405,23 @@ QString Plugins::save(const QVariantList &next) {
                                                  {"entries", QJsonArray::fromVariantList(next)}})
                            .toJson(QJsonDocument::Compact);
     if (next.size() > 24 || bytes.size() > 16 * 1024 * 1024)
-        return "Превышена квота реестра.";
+        return sangeTr("Превышена квота реестра.");
     QSaveFile file(storage());
     if (!QDir().mkpath(QFileInfo(file).absolutePath()))
-        return "Не удалось создать каталог плагинов.";
+        return sangeTr("Не удалось создать каталог плагинов.");
     QLockFile lock(storage() + ".lock");
     if (!lock.tryLock(0))
-        return "Реестр занят другим экземпляром приложения.";
+        return sangeTr("Реестр занят другим экземпляром приложения.");
     QFile current(storage());
     if (current.exists()) {
         if (!current.open(QIODevice::ReadOnly) || current.size() > 16 * 1024 * 1024)
-            return "Не удалось проверить текущий реестр.";
+            return sangeTr("Не удалось проверить текущий реестр.");
         if (QCryptographicHash::hash(current.readAll(), QCryptographicHash::Sha256) != m_diskHash)
-            return "Реестр изменён другим экземпляром. Перезапустите приложение перед изменением плагинов.";
+            return sangeTr("Реестр изменён другим экземпляром. Перезапустите приложение перед изменением плагинов.");
     } else if (!m_diskHash.isEmpty())
-        return "Реестр удалён другим экземпляром. Перезапустите приложение.";
+        return sangeTr("Реестр удалён другим экземпляром. Перезапустите приложение.");
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
-        return "Не удалось сохранить изменения на диске.";
+        return sangeTr("Не удалось сохранить изменения на диске.");
     for (auto oldValue : entries) {
         auto old = oldValue.toMap();
         const auto id = pluginId(old);
@@ -446,23 +447,23 @@ QString Plugins::reason(const QString &id) const {
 QString Plugins::reason(const QString &id, QSet<QString> &visiting) const {
     int i = indexOf(id);
     if (i < 0)
-        return "Не установлен: " + id;
+        return sangeTr("Не установлен: ") + id;
     const auto row = entries[i].toMap();
     const auto p = manifest(row);
     if (row.value("retained").toBool())
-        return "Конфигурация сохранена; пакет удалён.";
+        return sangeTr("Конфигурация сохранена; пакет удалён.");
     if (!row["enabled"].toBool())
-        return "Отключён пользователем.";
+        return sangeTr("Отключён пользователем.");
     if (m_errors.contains(id))
         return m_errors.value(id);
     for (auto perm : strings(p["permissions"].toArray()))
         if (!row["grants"].toList().contains(perm))
-            return "Требуется разрешение: " + perm;
+            return sangeTr("Требуется разрешение: ") + perm;
     if (!PluginManifest::compatible(p["requiresHost"].toObject(), hostVersion()))
-        return "Требуется Sange ≥ " + p["requiresHost"].toObject()["min"].toString() + " и < " +
-               p["requiresHost"].toObject()["maxExclusive"].toString() + "; установлен " + hostVersion();
+        return sangeTr("Требуется Sange ≥ ") + p["requiresHost"].toObject()["min"].toString() + sangeTr(" и < ") +
+               p["requiresHost"].toObject()["maxExclusive"].toString() + sangeTr("; установлен ") + hostVersion();
     if (visiting.contains(id))
-        return "Цикл зависимостей.";
+        return sangeTr("Цикл зависимостей.");
     visiting.insert(id);
     for (auto dep : p["dependencies"].toArray()) {
         auto d = dep.toObject();
@@ -471,7 +472,7 @@ QString Plugins::reason(const QString &id, QSet<QString> &visiting) const {
         if (j < 0 || manifest(entries[j].toMap())["api"] != 2 ||
             !PluginManifest::compatible(d, manifest(entries[j].toMap())["version"].toString())) {
             visiting.remove(id);
-            return "Недоступна совместимая зависимость: " + depId;
+            return sangeTr("Недоступна совместимая зависимость: ") + depId;
         }
         auto problem = reason(depId, visiting);
         if (!problem.isEmpty()) {
@@ -539,8 +540,8 @@ QVariantList Plugins::installed() const {
             for (auto key : {"accent", "covers", "coverRadius"})
                 if (panel.contains(key))
                     themeStatus.append(QString(key) + (owners.value(key) == id
-                                                           ? ": применяется"
-                                                           : ": перекрыт плагином " + owners.value(key)));
+                                                           ? sangeTr(": применяется")
+                                                           : sangeTr(": перекрыт плагином ") + owners.value(key)));
         }
         row["themeStatus"] = themeStatus.join("; ");
         QString status = "active";
@@ -550,7 +551,7 @@ QVariantList Plugins::installed() const {
             status = "disabled";
         else if (m_errors.contains(id))
             status = "error";
-        else if (why.startsWith("Требуется разрешение:"))
+        else if (why.startsWith(sangeTr("Требуется разрешение:")))
             status = "awaiting-permissions";
         else if (!why.isEmpty())
             status = "blocked";
@@ -568,14 +569,14 @@ QVariantList Plugins::installed() const {
         row["settingRows"] = settingRows;
         QVariantList permissionRows;
         const QHash<QString, QString> descriptions{
-            {"code.execute", "Исполнение QML/JavaScript: полный доступ к приложению, данным и сети; без изоляции"},
-            {"ui.panels", "Панели и кнопки"},
-            {"ui.theme", "Изменение оформления"},
-            {"player.observe", "Названия и исполнители треков, состояние плеера (персональные данные)"},
-            {"player.control", "Управление воспроизведением"},
-            {"navigation", "Переходы между страницами"},
-            {"storage", "Собственные данные"},
-            {"timers", "Одноразовые таймеры"}};
+            {"code.execute", sangeTr("Исполнение QML/JavaScript: полный доступ к приложению, данным и сети; без изоляции")},
+            {"ui.panels", sangeTr("Панели и кнопки")},
+            {"ui.theme", sangeTr("Изменение оформления")},
+            {"player.observe", sangeTr("Названия и исполнители треков, состояние плеера (персональные данные)")},
+            {"player.control", sangeTr("Управление воспроизведением")},
+            {"navigation", sangeTr("Переходы между страницами")},
+            {"storage", sangeTr("Собственные данные")},
+            {"timers", sangeTr("Одноразовые таймеры")}};
         for (auto permission : strings(p["permissions"].toArray()))
             permissionRows.append(QVariantMap{{"id", permission},
                                               {"label", descriptions.value(permission)},
@@ -599,24 +600,24 @@ QString Plugins::candidate(const QJsonObject &p, QVariantList *next, QStringList
     auto old = i < 0 ? QVariantMap{} : entries[i].toMap();
     auto previous = manifest(old);
     if (i < 0 && entries.size() >= 24)
-        return "Достигнут предел 24 записей, включая сохранённые конфигурации.";
+        return sangeTr("Достигнут предел 24 записей, включая сохранённые конфигурации.");
     if (i >= 0 && old.value("retained").toBool() &&
         PluginManifest::compareVersions(p["version"].toString(), previous["version"].toString()) < 0)
-        return "Понижение сохранённой версии запрещено.";
+        return sangeTr("Понижение сохранённой версии запрещено.");
     if (i >= 0 && !old.value("retained").toBool()) {
         if (PluginManifest::compareVersions(p["version"].toString(), previous["version"].toString()) <= 0)
-            return "Новая версия должна быть больше установленной.";
-        changes->append("Замена установленного пакета. Совпадение ID не подтверждает автора.");
+            return sangeTr("Новая версия должна быть больше установленной.");
+        changes->append(sangeTr("Замена установленного пакета. Совпадение ID не подтверждает автора."));
     }
     if (i >= 0) {
         const auto oldPermissions = strings(previous["permissions"].toArray());
         const auto newPermissions = strings(p["permissions"].toArray());
         for (auto permission : newPermissions)
             if (!oldPermissions.contains(permission))
-                changes->append("Новое разрешение: " + permission);
+                changes->append(sangeTr("Новое разрешение: ") + permission);
         for (auto permission : oldPermissions)
             if (!newPermissions.contains(permission))
-                changes->append("Удалено разрешение: " + permission);
+                changes->append(sangeTr("Удалено разрешение: ") + permission);
     }
     QVariantMap row{
         {"plugin", p.toVariantMap()}, {"enabled", old.value("enabled", false)}, {"retained", false}};
@@ -635,7 +636,7 @@ QString Plugins::candidate(const QJsonObject &p, QVariantList *next, QStringList
             else {
                 values[key] = s["default"].toVariant();
                 if (orphan.contains(key))
-                    changes->append("Настройка «" + key + "» заменена значением по умолчанию.");
+                    changes->append(sangeTr("Настройка «") + key + sangeTr("» заменена значением по умолчанию."));
             }
             orphan.remove(key);
         }
@@ -648,14 +649,14 @@ QString Plugins::candidate(const QJsonObject &p, QVariantList *next, QStringList
                 grants.append(permission);
         row["grants"] = grants;
         if (!dataValid(row))
-            return "Данные и сохранённые настройки превышают квоту 256 КиБ или глубину 8.";
+            return sangeTr("Данные и сохранённые настройки превышают квоту 256 КиБ или глубину 8.");
     }
     if (i < 0)
         next->append(row);
     else
         (*next)[i] = row;
     if (hasCycle(*next))
-        return "Цикл зависимостей запрещён.";
+        return sangeTr("Цикл зависимостей запрещён.");
     // Обновление зависимости не должно незаметно блокировать включённые пакеты.
     if (i >= 0)
         for (auto value : *next) {
@@ -666,7 +667,7 @@ QString Plugins::candidate(const QJsonObject &p, QVariantList *next, QStringList
                 auto dep = d.toObject();
                 if (dep["id"] == id &&
                     !PluginManifest::compatible(dep, p["version"].toString()))
-                    return "Сначала отключите зависимый плагин: " + pluginId(dependent);
+                    return sangeTr("Сначала отключите зависимый плагин: ") + pluginId(dependent);
             }
         }
     return {};
@@ -678,7 +679,7 @@ QVariantMap Plugins::prepareInstall(const QUrl &url) {
         if (m_prepared[key].expires < m_clock.elapsed())
             m_prepared.remove(key);
     if (m_pending.size() + m_prepared.size() >= 2 || readers.loadRelaxed() >= 2)
-        return {{"error", "Дождитесь завершения или отмените предыдущую установку."}};
+        return {{"error", sangeTr("Дождитесь завершения или отмените предыдущую установку.")}};
     const auto operation = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_pending.insert(operation);
     readers.ref();
@@ -719,13 +720,13 @@ void Plugins::cancelInstall(const QString &id) {
 }
 QString Plugins::commitInstall(const QString &operation, const QStringList &accepted) {
     if (!m_prepared.contains(operation))
-        return "Предпросмотр отсутствует или отменён.";
+        return sangeTr("Предпросмотр отсутствует или отменён.");
     const auto prepared = m_prepared.take(operation);
     if (prepared.revision != m_revision || prepared.expires < m_clock.elapsed())
-        return "Предпросмотр устарел. Выберите файл повторно.";
+        return sangeTr("Предпросмотр устарел. Выберите файл повторно.");
     const auto requested = strings(prepared.document["permissions"].toArray());
     if (QSet<QString>(accepted.begin(), accepted.end()) != QSet<QString>(requested.begin(), requested.end()))
-        return "Для установки согласуйте все запрошенные разрешения или отмените операцию.";
+        return sangeTr("Для установки согласуйте все запрошенные разрешения или отмените операцию.");
     QVariantList next;
     QStringList changes;
     auto error = candidate(prepared.document, &next, &changes);
@@ -751,7 +752,7 @@ QString Plugins::commitInstall(const QString &operation, const QStringList &acce
 QString Plugins::enable(const QString &id, bool value) {
     int i = indexOf(id);
     if (i < 0 || entries[i].toMap().value("retained").toBool())
-        return "Плагин не установлен.";
+        return sangeTr("Плагин не установлен.");
     auto next = entries;
     auto row = next[i].toMap();
     row["enabled"] = value;
@@ -769,7 +770,7 @@ QString Plugins::enable(const QString &id, bool value) {
 QString Plugins::setPermission(const QString &id, const QString &permission, bool value) {
     int i = indexOf(id);
     if (i < 0 || !strings(manifest(entries[i].toMap())["permissions"].toArray()).contains(permission))
-        return "Неизвестное разрешение.";
+        return sangeTr("Неизвестное разрешение.");
     auto next = entries;
     auto row = next[i].toMap();
     auto grants = row["grants"].toList();
@@ -789,13 +790,13 @@ QString Plugins::setPermission(const QString &id, const QString &permission, boo
 QString Plugins::setSetting(const QString &id, const QString &key, const QVariant &value) {
     int i = indexOf(id);
     if (i < 0)
-        return "Плагин не найден.";
+        return sangeTr("Плагин не найден.");
     bool found = false;
     for (auto s : manifest(entries[i].toMap())["settings"].toArray())
         if (s.toObject()["id"] == key)
             found = PluginManifest::settingValue(s.toObject(), QJsonValue::fromVariant(value));
     if (!found)
-        return "Недопустимое значение настройки.";
+        return sangeTr("Недопустимое значение настройки.");
     auto next = entries;
     auto row = next[i].toMap();
     auto settings = row["settings"].toMap();
@@ -829,7 +830,7 @@ QStringList Plugins::dependents(const QString &id) const {
 QString Plugins::remove(const QString &id, bool keep) {
     int i = indexOf(id);
     if (i < 0)
-        return "Плагин не найден.";
+        return sangeTr("Плагин не найден.");
     auto next = entries;
     if (keep) {
         auto row = next[i].toMap();
@@ -857,7 +858,7 @@ QString Plugins::remove(const QString &id, bool keep) {
 QString Plugins::clearData(const QString &id) {
     int i = indexOf(id);
     if (i < 0)
-        return "Плагин не найден.";
+        return sangeTr("Плагин не найден.");
     auto next = entries;
     auto row = next[i].toMap();
     row["data"] = QVariantMap{};
@@ -969,7 +970,7 @@ QVariantList Plugins::panels() const {
                 QStringList timers;
                 const auto own = m_timers.value(id);
                 for (auto it = own.cbegin(); it != own.cend(); ++it)
-                    timers.append(it.key() + ": до " +
+                    timers.append(it.key() + sangeTr(": до ") +
                                   QDateTime::currentDateTime()
                                       .addMSecs(qMax<qint64>(0, it->deadline - m_clock.elapsed()))
                                       .toString("HH:mm"));
@@ -991,7 +992,7 @@ QVariantMap Plugins::theme() const {
 }
 QString Plugins::invokeButton(const QString &id, const QString &contribution, int button) {
     if (!reason(id).isEmpty())
-        return "Плагин не активен.";
+        return sangeTr("Плагин не активен.");
     auto row = entries[indexOf(id)].toMap();
     auto p = manifest(row);
     for (auto value : p["contributions"].toArray()) {
@@ -999,26 +1000,26 @@ QString Plugins::invokeButton(const QString &id, const QString &contribution, in
         if (c["id"] != contribution || c["type"] != "panel")
             continue;
         if (c.contains("enabledSetting") && !row["settings"].toMap()[c["enabledSetting"].toString()].toBool())
-            return "Панель отключена.";
+            return sangeTr("Панель отключена.");
         auto buttons = c["buttons"].toArray();
         if (button < 0 || button >= buttons.size())
-            return "Кнопка не найдена.";
+            return sangeTr("Кнопка не найдена.");
         return execute(id, buttons[button].toObject()["action"].toObject(), true, 0);
     }
-    return "Панель не найдена.";
+    return sangeTr("Панель не найдена.");
 }
 QString Plugins::execute(const QString &id, const QJsonObject &a, bool button, int depth) {
     const auto cmd = a["command"].toString();
     const auto permission = PluginManifest::commandPermission(cmd);
     QString error, code = "unavailable";
     if (!reason(id).isEmpty()) {
-        error = "Плагин не активен.";
+        error = sangeTr("Плагин не активен.");
         code = "inactive";
     } else if (permission.isEmpty() || !permitted(id, permission)) {
-        error = "Разрешение отозвано.";
+        error = sangeTr("Разрешение отозвано.");
         code = "permission-denied";
     } else if (depth > 4) {
-        error = "Превышена глубина цепочки событий.";
+        error = sangeTr("Превышена глубина цепочки событий.");
         code = "rate-limited";
     }
     auto allow = [this](Budget &budget, int limit) {
@@ -1028,7 +1029,7 @@ QString Plugins::execute(const QString &id, const QJsonObject &a, bool button, i
         return ++budget.count <= limit;
     };
     if (error.isEmpty() && (!allow(m_budgets[id], 8) || !allow(m_globalBudget, 64))) {
-        error = "Превышен лимит действий.";
+        error = sangeTr("Превышен лимит действий.");
         code = "rate-limited";
     }
     if (error.isEmpty()) {
@@ -1047,7 +1048,7 @@ QString Plugins::execute(const QString &id, const QJsonObject &a, bool button, i
             if (m_playerCommand)
                 error = m_playerCommand(cmd, a);
             else
-                error = "Плеер недоступен.";
+                error = sangeTr("Плеер недоступен.");
             if (!error.isEmpty())
                 for (auto name : caused)
                     m_causes.remove(name);
@@ -1055,7 +1056,7 @@ QString Plugins::execute(const QString &id, const QJsonObject &a, bool button, i
             if (button)
                 emit navigationRequested(a["destination"].toString());
             else
-                error = "Навигация требует нажатия.";
+                error = sangeTr("Навигация требует нажатия.");
         } else if (cmd.startsWith("timer.")) {
             const auto timerId = a["timerId"].toString();
             auto &own = m_timers[id];
@@ -1066,7 +1067,7 @@ QString Plugins::execute(const QString &id, const QJsonObject &a, bool button, i
             }
             if (cmd == "timer.start") {
                 if (!button || own.size() >= 2)
-                    error = "Не более двух таймеров; запуск только кнопкой.";
+                    error = sangeTr("Не более двух таймеров; запуск только кнопкой.");
                 else {
                     const auto minutes = entries[indexOf(id)]
                                              .toMap()["settings"]
@@ -1106,7 +1107,7 @@ QString Plugins::execute(const QString &id, const QJsonObject &a, bool button, i
             if (changed) {
                 row["data"] = data;
                 if (!dataValid(row)) {
-                    error = "Превышена квота данных.";
+                    error = sangeTr("Превышена квота данных.");
                     code = "storage-error";
                 } else {
                     next[i] = row;
@@ -1158,7 +1159,7 @@ void Plugins::enqueueEvent(const QString &name, const QJsonObject &payload) {
             if (event.id == id)
                 ++count;
         if (count >= 32) {
-            recordError(id, "Переполнена очередь событий.", true);
+            recordError(id, sangeTr("Переполнена очередь событий."), true);
             continue;
         }
         auto data = payload;

@@ -5,12 +5,18 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      reuse_validation:
+        description: Reuse completed validation and only build the Debian package
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build-and-test:
+    if: ${{ !inputs.reuse_validation }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:

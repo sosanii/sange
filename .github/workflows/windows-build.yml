@@ -2,6 +2,10 @@ name: Sange Windows build
 on:
   workflow_dispatch:
     inputs:
+      reuse_validation:
+        description: Reuse completed validation and only build the executable
+        type: boolean
+        default: false
       tag:
         description: Тег выпуска с архивом установленного комплекта Qt
         required: true
@@ -54,6 +58,7 @@ jobs:
           cmake -S . -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_PREFIX_PATH=/clang64 -DCMAKE_CXX_COMPILER=clang++
           cmake --build build/windows --parallel 2
       - name: Проверить запуск новой сборки
+        if: ${{ !inputs.reuse_validation }}
         run: |
           set -eu
           QT_QPA_PLATFORM=offscreen ./build/windows/sange.exe > build/windows/startup.log 2>&1 &

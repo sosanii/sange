@@ -1,3 +1,4 @@
+#include "backendmessages.h"
 #include "lyrics.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
@@ -143,7 +144,7 @@ void Lyrics::fetch(const QUrl &url, std::function<void(const QByteArray &)> cons
     if (url.scheme() != "https" || !hosts.contains(url.host()) || !url.userInfo().isEmpty() || (url.port() != -1 && url.port() != 443)) return;
     const auto generation = m_generation;
     ++m_pending; m_state["busy"] = true;
-    m_state["message"] = "Ищем текст в музыкальных базах…"; emit changed();
+    m_state["message"] = sangeTr("Ищем текст в музыкальных базах…"); emit changed();
     auto done = [this, generation, consume](const QByteArray &bytes) {
         if (generation != m_generation) return;
         consume(bytes);
@@ -202,7 +203,7 @@ void Lyrics::finish()
     if (m_pending > 0) { emit changed(); return; }
     m_state["sourceUnavailable"] = m_hadError;
     if (!m_state.value("lines").toList().isEmpty()) m_state["message"] = "";
-    else if (!m_state.value("instrumental").toBool()) m_state["message"] = "Текст не найден";
+    else if (!m_state.value("instrumental").toBool()) m_state["message"] = sangeTr("Текст не найден");
     emit changed();
 }
 void Lyrics::searchProviders(const QString &query)
@@ -417,7 +418,7 @@ void Lyrics::apply(const QVariantMap &record)
     m_state["custom"] = false;
     m_state["source"] = record.value("source", "LRCLIB");
     m_state["sourceUrl"] = record.value("sourceUrl", QString("https://lrclib.net/api/get/%1").arg(record.value("id").toLongLong()));
-    m_state["message"] = record.value("instrumental").toBool() ? "Инструментальный трек — здесь музыка говорит сама." : lines.isEmpty() ? "У этой записи пока нет текста." : "";
+    m_state["message"] = record.value("instrumental").toBool() ? sangeTr("Инструментальный трек — здесь музыка говорит сама.") : lines.isEmpty() ? sangeTr("У этой записи пока нет текста.") : "";
 }
 bool Lyrics::setCustomText(const QString &text)
 {

@@ -4,6 +4,7 @@
 #include <QAudioSink>
 #include <QAudioDevice>
 #include <QTimer>
+#include <QThread>
 #include <QVariantList>
 #include <array>
 #include <functional>
@@ -30,26 +31,29 @@ private:
     double m_headroom = 1;
 };
 
-// One output per decoder preserves the existing two-player crossfade.
+// Decoder callbacks enqueue bounded work directly, independently of the GUI.
+// The audio device, DSP and pump belong to a dedicated worker thread.
 class AudioEffects : public QObject {
+    Q_OBJECT
 public:
     explicit AudioEffects(QObject *parent = nullptr);
+    ~AudioEffects() override;
     void setGains(const std::array<double, 5> &gains);
     bool write(const QAudioBuffer &buffer, double volume, const QAudioDevice &device);
     void setVolume(double volume);
     void clear();
-    QByteArray processed() const { return m_processed; }
-    QString error() const { return m_error; }
+    void setRouting(bool effects, bool spectrum, const QAudioDevice &device, double volume);
+    void enqueue(const QAudioBuffer &buffer);
+    QByteArray processed() const;
+    QString error() const;
     static QByteArray floatSamples(const QAudioBuffer &buffer);
+signals:
+    void failed(const QString &message);
+    void spectrumReady(const QVariantList &spectrum);
 private:
-    void pump();
-    std::array<double, 5> m_gains{};
-    AudioDsp m_dsp;
-    QAudioFormat m_format;
-    QAudioDevice m_device;
-    std::unique_ptr<QAudioSink> m_sink;
-    QIODevice *m_output = nullptr;
-    QByteArray m_pending, m_processed;
-    QString m_error;
-    QTimer m_pump;
+    struct Worker;
+    struct Shared;
+    std::shared_ptr<Shared> m_shared;
+    QThread m_thread;
+    Worker *m_worker;
 };

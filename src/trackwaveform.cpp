@@ -104,8 +104,13 @@ void TrackWaveform::request(const QUrl &url, quint64 generation, int redirects) 
     });
 }
 void TrackWaveform::tint() {
-    QImage mask;
-    if (!m_image.isNull()) {
+    if (m_maskSourceKey != m_image.cacheKey()) {
+        m_maskSourceKey = m_image.cacheKey();
+        m_masks[0] = {}; m_masks[1] = {}; m_levels.clear();
+    }
+    auto &mask = m_masks[m_detailed ? 1 : 0];
+    if (!m_image.isNull() && mask.isNull()) {
+      if (m_levels.isEmpty()) {
         // SoundCloud PNGs may encode the area outside the waveform.
         qint64 center = 0, edges = 0;
         for (int x = 0; x < m_image.width(); ++x) {
@@ -113,28 +118,35 @@ void TrackWaveform::tint() {
             edges += m_image.pixelColor(x, 0).alpha();
         }
         const bool inverted = edges > center;
-        QVector<qreal> levels(m_image.width());
+        m_levels.resize(m_image.width());
         for (int x = 0; x < m_image.width(); ++x) {
             qreal sum = 0;
             for (int y = 0; y < m_image.height(); ++y) {
                 const qreal alpha = m_image.pixelColor(x, y).alphaF();
                 sum += inverted ? 1 - alpha : alpha;
             }
-            levels[x] = sum / m_image.height();
+            m_levels[x] = sum / m_image.height();
         }
+      }
+        const auto &levels = m_levels;
         mask = QImage(m_image.size(), QImage::Format_ARGB32_Premultiplied);
         mask.fill(Qt::transparent);
         const int radius = m_detailed ? 0 : qMax(2, m_image.width() / 32);
         QVector<qreal> smoothed(levels.size());
         qreal low = 1, high = 0;
+        QVector<qreal> weights(2 * radius + 1);
+        qreal totalWeight = 0;
+        for (int d = -radius; d <= radius; ++d) {
+            weights[d + radius] = radius ? std::exp(-4.5 * d * d / (radius * radius)) : 1;
+            totalWeight += weights[d + radius];
+        }
         for (int x = 0; x < levels.size(); ++x) {
-            qreal sum = 0, weight = 0;
+            qreal sum = 0;
             for (int d = -radius; d <= radius; ++d) {
-                const qreal w = radius ? std::exp(-4.5 * d * d / (radius * radius)) : 1;
+                const qreal w = weights[d + radius];
                 sum += levels[qBound(0, x + d, int(levels.size()) - 1)] * w;
-                weight += w;
             }
-            smoothed[x] = sum / weight;
+            smoothed[x] = sum / totalWeight;
             low = qMin(low, smoothed[x]);
             high = qMax(high, smoothed[x]);
         }

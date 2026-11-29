@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtCore
+import SCrip.Native 1.0
 
 ColumnLayout {
     id: tools
@@ -23,18 +24,15 @@ ColumnLayout {
     signal presetApplied(string query, var filters)
     readonly property var state: backend.uiState
     readonly property bool transformed: !!query.trim() || sortKey !== "source"
-    readonly property var rows: {
-        const needle = (catalogue ? "" : query).trim().toLocaleLowerCase()
-        let result = sourceRows.filter(t => !needle || [t.title, backend.displayArtist(t), t.user?.username].some(v => String(v || "").toLocaleLowerCase().includes(needle)))
-        if (sortKey !== "source") result = result.map((track, index) => ({track, index})).sort((a, b) => {
-            function value(t) { return sortKey === "artist" ? backend.displayArtist(t) : sortKey === "created_at" ? (Number.isFinite(Date.parse(t.created_at)) ? Date.parse(t.created_at) : undefined) : t[sortKey] }
-            const av = value(a.track), bv = value(b.track)
-            if (av === undefined || av === null || av === "") return (bv === undefined || bv === null || bv === "") ? a.index - b.index : 1
-            if (bv === undefined || bv === null || bv === "") return -1
-            const order = (sortKey === "duration" || sortKey === "created_at") ? Number(av) - Number(bv) : String(av).localeCompare(String(bv))
-            return (descending ? -order : order) || a.index - b.index
-        }).map(v => v.track)
-        return result
+    readonly property alias rows: filtered.rows
+    readonly property alias filteredModel: filtered
+    readonly property alias filtering: filtered.busy
+    CollectionModel {
+        id: filtered
+        sourceRows: tools.sourceRows
+        query: tools.catalogue ? "" : tools.query
+        sortKey: tools.sortKey
+        descending: tools.descending
     }
     onQueryChanged: if (backend) backend.cancelCollectionSearch()
     onContextKeyChanged: { query = ""; sortKey = "source"; descending = false; if (backend) backend.cancelCollectionSearch() }
