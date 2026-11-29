@@ -1247,6 +1247,47 @@ private slots:
         QVERIFY(storage.load("session", file.fileName(), loaded)); QCOMPARE(loaded, latest);
         QVERIFY(!file.exists());
     }
+#ifdef Q_OS_LINUX
+    void savedAccountRecoversWhenStorageUnlocks_data() {
+        QTest::addColumn<bool>("expired");
+        QTest::newRow("valid-token") << false;
+        QTest::newRow("expired-token") << true;
+    }
+    void savedAccountRecoversWhenStorageUnlocks() {
+        QFETCH(bool, expired);
+        qunsetenv("SCRIP_AUTH_MODE");
+        Network net;
+        SoundCloud sc(nullptr, &net, secrets);
+        QCoreApplication::processEvents();
+        const QJsonObject session{{"client_id", sc.m_clientId},
+            {"access_token", "saved-access"}, {"refresh_token", "saved-refresh"},
+            {"expires_at", expired ? 0 : QDateTime::currentSecsSinceEpoch() + 3600},
+            {"user_session", true}};
+        QVERIFY(AuthStorage(secrets).save("session", session));
+        const auto saved = secrets->records["session"];
+        secrets->readable = false;
+        sc.m_storageReady = false;
+        sc.m_storageRetryTimer.setInterval(100);
+        sc.loadStorage(true);
+        QTRY_COMPARE(sc.m_storageLoadFailures, 1);
+        QVERIFY(!sc.signedIn());
+        QVERIFY(net.requests.isEmpty());
+        QCOMPARE(secrets->records["session"], saved);
+        net.responses = expired ? QList<Response>{guest(), {200, "{\"id\":1}"}, {200, "{\"collection\":[]}"}}
+                                : QList<Response>{{200, "{\"id\":1}"}, {200, "{\"collection\":[]}"}};
+        secrets->readable = true;
+        QTRY_VERIFY(sc.signedIn());
+        QTRY_VERIFY(sc.state()["connected"].toBool());
+        QVERIFY(sc.m_storageReady);
+        QVERIFY(!sc.m_storageRetryTimer.isActive());
+        QVERIFY(sc.state()["error"].toString().isEmpty());
+        QCOMPARE(sc.m_refresh, expired ? QString("test-refresh") : QString("saved-refresh"));
+        Network restartNet;
+        SoundCloud restarted(nullptr, &restartNet, secrets);
+        QCOMPARE(restarted.m_refresh, sc.m_refresh);
+        QVERIFY(restarted.m_userSession);
+    }
+#endif
     void savedAccountSurvivesOfflineStartup() {
         const QList<QNetworkReply::NetworkError> errors = {
             QNetworkReply::TimeoutError, QNetworkReply::HostNotFoundError,

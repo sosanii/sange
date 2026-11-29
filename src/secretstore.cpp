@@ -141,9 +141,17 @@ public:
     }
     bool read(const QString &key, QByteArray &value) override {
         value.clear(); GError *error = nullptr; SecretOperation operation;
-        auto *password = secret_password_lookup_sync(schema(), operation.get(), &error, "record", key.toUtf8().constData(), nullptr);
-        const bool ok = !error;
-        if (password) { value = QByteArray(password); secret_password_free(password); }
+        // lookup_sync can return no password and no error when unlocking is
+        // dismissed. Search without prompting so a locked record is never
+        // mistaken for a missing account during desktop startup.
+        auto *items = secret_password_search_sync(schema(), SECRET_SEARCH_LOAD_SECRETS,
+            operation.get(), &error, "record", key.toUtf8().constData(), nullptr);
+        auto *secret = items ? secret_item_get_secret(SECRET_ITEM(items->data)) : nullptr;
+        const auto *password = secret ? secret_value_get_text(secret) : nullptr;
+        const bool ok = !error && (!items || password);
+        if (ok && password) value = QByteArray(password);
+        if (secret) secret_value_unref(secret);
+        g_list_free_full(items, g_object_unref);
         if (error) g_error_free(error); return ok;
     }
     bool write(const QString &key, const QByteArray &value) override {

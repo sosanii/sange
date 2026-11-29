@@ -208,25 +208,11 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
         {"heading", "Откройте свою музыку"}, {"configPath", m_configPath}, {"repeat", false}, {"repeatMode", 0}, {"shuffle", false}, {"crossfade", false}, {"waveMode", ""}, {"waveBusy", false}, {"waveError", ""},
         {"updateChecking", false}, {"updateAvailable", false}, {"updateError", ""}, {"updateResult", ""}, {"updateManual", false}};
 #ifdef Q_OS_LINUX
+    m_storageRetryTimer.setSingleShot(true);
+    m_storageRetryTimer.setInterval(2000);
+    connect(&m_storageRetryTimer, &QTimer::timeout, this, [this] { loadStorage(true); });
     if (m_systemStore) {
-        auto storage = m_authStorage;
-        const auto configPath = m_configPath, sessionPath = m_sessionPath;
-        const bool autoConnect = !network;
-        m_storageCompletion = std::make_shared<SoundCloudStorageCompletion>();
-        m_storageCompletion->owner = this;
-        auto completion = m_storageCompletion;
-        std::thread([storage, configPath, sessionPath, completion, autoConnect]() mutable {
-            QJsonObject connection, session;
-            const bool ok = storage.load("connection", configPath, connection)
-                && storage.load("session", sessionPath, session);
-            std::lock_guard lock(completion->mutex);
-            if (completion->owner) {
-                auto *owner = completion->owner;
-                QMetaObject::invokeMethod(owner, [owner, ok, connection, session, autoConnect] {
-                    owner->finishStorageLoad(ok, connection, session, autoConnect);
-                }, Qt::QueuedConnection);
-            }
-        }).detach();
+        loadStorage(!network);
     } else {
         QJsonObject connection, session;
         m_storageReady = m_authStorage.load("connection", m_configPath, connection)
@@ -507,18 +493,48 @@ SoundCloud::~SoundCloud() {
 #endif
 }
 #ifdef Q_OS_LINUX
+void SoundCloud::loadStorage(bool autoConnect) {
+    if (!m_storageCompletion) {
+        m_storageCompletion = std::make_shared<SoundCloudStorageCompletion>();
+        m_storageCompletion->owner = this;
+    }
+    auto storage = m_authStorage;
+    const auto configPath = m_configPath, sessionPath = m_sessionPath;
+    const int epoch = m_epoch;
+    auto completion = m_storageCompletion;
+    std::thread([storage, configPath, sessionPath, completion, autoConnect, epoch]() mutable {
+        QJsonObject connection, session;
+        const bool ok = storage.load("connection", configPath, connection)
+            && storage.load("session", sessionPath, session);
+        std::lock_guard lock(completion->mutex);
+        if (auto *owner = completion->owner) {
+            QMetaObject::invokeMethod(owner, [owner, ok, connection, session, autoConnect, epoch] {
+                if (epoch == owner->m_epoch)
+                    owner->finishStorageLoad(ok, connection, session, autoConnect);
+            }, Qt::QueuedConnection);
+        }
+    }).detach();
+}
 void SoundCloud::finishStorageLoad(bool ok, const QJsonObject &connection, const QJsonObject &session, bool autoConnect) {
     Q_ASSERT(QThread::currentThread() == thread());
     m_storageReady = ok;
     if (ok) {
+        m_storageRetryTimer.stop();
+        m_storageLoadFailures = 0;
+        clearError();
         m_connection = connection;
         loadConfig();
         if (session.value("client_id").toString() == m_clientId && (!m_useWorker || session.value("user_session").toBool())) {
             m_access = session.value("access_token").toString(); m_refresh = session.value("refresh_token").toString();
             m_expires = session.value("expires_at").toVariant().toLongLong(); m_userSession = session.value("user_session").toBool();
         }
-    } else fail(AuthStorage::errorMessage());
-    if (autoConnect && m_state.value("configured").toBool() && (!m_useWorker || m_userSession)) connectCatalog();
+    } else {
+        fail(AuthStorage::errorMessage());
+        // Secret Service may start or unlock after the desktop application.
+        // Retry reads only; never replace the saved account with an empty session.
+        if (++m_storageLoadFailures < 15) m_storageRetryTimer.start();
+    }
+    if (ok && autoConnect && m_state.value("configured").toBool() && (!m_useWorker || m_userSession)) connectCatalog();
 }
 #endif
 void SoundCloud::set(const QString &key, const QVariant &input) {
@@ -1307,6 +1323,9 @@ void SoundCloud::callbackConnection() {
     }
 }
 bool SoundCloud::clearSession() {
+#ifdef Q_OS_LINUX
+    m_storageRetryTimer.stop();
+#endif
     const bool removed = m_authStorage.remove("session", m_sessionPath);
     const bool quarantined = removed || m_authStorage.save("session", {{"client_id", m_clientId},
         {"access_token", ""}, {"refresh_token", ""}, {"expires_at", 0}, {"user_session", false}});

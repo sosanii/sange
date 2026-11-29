@@ -273,6 +273,9 @@ private:
     bool saveSession(const QString &access, const QString &refresh, qint64 expires, bool userSession);
     void storageFailure();
 #ifdef Q_OS_LINUX
+    void loadStorage(bool autoConnect);
+    QTimer m_storageRetryTimer;
+    int m_storageLoadFailures = 0;
     void finishStorageLoad(bool ok, const QJsonObject &connection, const QJsonObject &session, bool autoConnect);
     std::shared_ptr<SoundCloudStorageCompletion> m_storageCompletion;
 #endif
