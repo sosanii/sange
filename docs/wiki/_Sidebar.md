@@ -18,4 +18,4 @@
 
 ---
 
-[Downloads](https://github.com/sykia/sange/releases/latest) · [Source](https://github.com/sykia/sange) · [Issues](https://github.com/sykia/sange/issues)
+[Downloads](https://github.com/sosanii/sange/releases/latest) · [Source](https://github.com/sosanii/sange) · [Issues](https://github.com/sosanii/sange/issues)

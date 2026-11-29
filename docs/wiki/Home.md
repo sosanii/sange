@@ -4,7 +4,7 @@
 
 <p align="center">Windows · Linux · Android</p>
 
-<p align="center"><a href="https://github.com/sykia/sange/releases/latest">Download Sange</a> · <a href="Installation">Installation</a> · <a href="Troubleshooting">Get help</a></p>
+<p align="center"><a href="https://github.com/sosanii/sange/releases/latest">Download Sange</a> · <a href="Installation">Installation</a> · <a href="Troubleshooting">Get help</a></p>
 
 Sange is an independent SoundCloud player built with C++20 and Qt Quick. Discover music, manage playlists and keep listening with system media controls. It uses the official SoundCloud API and is not an official SoundCloud product.
 
@@ -33,6 +33,6 @@ Version 2.0.0 renamed SCrip to Sange. Install over the existing application with
 
 ## Project links
 
-[Source code](https://github.com/sykia/sange) · [Releases](https://github.com/sykia/sange/releases) · [Changelog](https://github.com/sykia/sange/blob/main/CHANGELOG.md) · [Report an issue](https://github.com/sykia/sange/issues)
+[Source code](https://github.com/sosanii/sange) · [Releases](https://github.com/sosanii/sange/releases) · [Changelog](https://github.com/sosanii/sange/blob/main/CHANGELOG.md) · [Report an issue](https://github.com/sosanii/sange/issues)
 
-Source code is licensed under [GPL-3.0-only](https://github.com/sykia/sange/blob/main/LICENSE). See [third-party notices](https://github.com/sykia/sange/blob/main/THIRD_PARTY_NOTICES.md) for bundled components.
+Source code is licensed under [GPL-3.0-only](https://github.com/sosanii/sange/blob/main/LICENSE). See [third-party notices](https://github.com/sosanii/sange/blob/main/THIRD_PARTY_NOTICES.md) for bundled components.

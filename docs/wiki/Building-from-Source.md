@@ -19,7 +19,7 @@ Linux libsecret development packages are `libsecret-1-dev` on Debian/Ubuntu and 
 ## Configure, build and test
 
 ```sh
-git clone https://github.com/sykia/sange.git
+git clone https://github.com/sosanii/sange.git
 cd sange
 cmake --preset debug
 cmake --build --preset debug
@@ -65,7 +65,7 @@ Desktop preview does not validate Android services, permissions, GPU behavior or
 
 ## Windows packaging
 
-The repository contains native Windows build and release workflows in [`.github/workflows`](https://github.com/sykia/sange/tree/main/.github/workflows), plus the installer and packager in [`packaging/windows`](https://github.com/sykia/sange/tree/main/packaging/windows). Distribution needs the Qt/runtime deployment and packaging steps, in addition to compiling the executable. See [Windows installation notes](https://github.com/sykia/sange/blob/main/docs/windows-install.md) for certificate-signing support.
+The repository contains native Windows build and release workflows in [`.github/workflows`](https://github.com/sosanii/sange/tree/main/.github/workflows), plus the installer and packager in [`packaging/windows`](https://github.com/sosanii/sange/tree/main/packaging/windows). Distribution needs the Qt/runtime deployment and packaging steps, in addition to compiling the executable. See [Windows installation notes](https://github.com/sosanii/sange/blob/main/docs/windows-install.md) for certificate-signing support.
 
 ## Android build
 
@@ -94,11 +94,11 @@ From the source root, with those dependencies prepared:
 bash scripts/build_android.sh
 ```
 
-The script first builds the patched FFmpeg `libavformat`, then configures `build/android-universal` and builds the `apk` target. Minimum Android API is 28; configured target/compile API is 35. Inspect [`scripts/build_android.sh`](https://github.com/sykia/sange/blob/main/scripts/build_android.sh) and [`scripts/build_android_ffmpeg.sh`](https://github.com/sykia/sange/blob/main/scripts/build_android_ffmpeg.sh) for the exact layout. This is a build step, not a release-signing procedure. Updating an installed release requires its signing identity.
+The script first builds the patched FFmpeg `libavformat`, then configures `build/android-universal` and builds the `apk` target. Minimum Android API is 28; configured target/compile API is 35. Inspect [`scripts/build_android.sh`](https://github.com/sosanii/sange/blob/main/scripts/build_android.sh) and [`scripts/build_android_ffmpeg.sh`](https://github.com/sosanii/sange/blob/main/scripts/build_android_ffmpeg.sh) for the exact layout. This is a build step, not a release-signing procedure. Updating an installed release requires its signing identity.
 
 ## Validation boundaries
 
-CTest covers controller logic, plugin validation/runtime, stream caching and QML fixtures. Some integration checks need additional audio, D-Bus, keyring or HLS fixtures and may skip without them. [Linux CI](https://github.com/sykia/sange/blob/main/.github/workflows/linux-cpp.yml) provisions those dependencies and requires selected integration checks to pass.
+CTest covers controller logic, plugin validation/runtime, stream caching and QML fixtures. Some integration checks need additional audio, D-Bus, keyring or HLS fixtures and may skip without them. [Linux CI](https://github.com/sosanii/sange/blob/main/.github/workflows/linux-cpp.yml) provisions those dependencies and requires selected integration checks to pass.
 
 Real secure-storage checks have separate runners in `tests/run-secretstore-linux.sh` and `tests/run-secretstore-android.sh`. Desktop tests do not establish Windows or Android device behavior.
 

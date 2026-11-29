@@ -1,6 +1,6 @@
 [Home](Home) › Installation
 
-Download packages from [GitHub Releases](https://github.com/sykia/sange/releases/latest). The filenames below refer to **2.3.0**, whose published assets include `SHA256SUMS`. For another release, use its filenames and checksums.
+Download packages from [GitHub Releases](https://github.com/sosanii/sange/releases/latest). The filenames below refer to **2.3.0**, whose published assets include `SHA256SUMS`. For another release, use its filenames and checksums.
 
 ## Choose a package
 
@@ -25,7 +25,7 @@ The public 2.3.0 installer has no publisher certificate signature. If Windows de
 
 ## macOS
 
-Download the DMG for your Mac architecture, open it and copy Sange to Applications. See the [macOS guide](https://github.com/sykia/sange/blob/main/docs/macos.md) for requirements, installation and validation limits.
+Download the DMG for your Mac architecture, open it and copy Sange to Applications. See the [macOS guide](https://github.com/sosanii/sange/blob/main/docs/macos.md) for requirements, installation and validation limits.
 
 ## Debian 13
 
@@ -79,7 +79,7 @@ Install the new package over the existing installation. Do not uninstall or clea
 
 Version 2.2.0 and older builds allow only the former GitHub repository-owner download path. Download 2.3.0 manually from Releases for this first upgrade. Plugins whose host version range excludes 2.3.0 need an updated manifest from their author. An expired or revoked SoundCloud session still requires sign-in.
 
-See [2.3.0 release notes](https://github.com/sykia/sange/blob/main/release-notes/2.3.0.md).
+See [2.3.0 release notes](https://github.com/sosanii/sange/blob/main/release-notes/2.3.0.md).
 
 ### Updating from Settings
 
@@ -106,7 +106,7 @@ Pasting a track, playlist, station or profile URL into Sange's search works with
 
 Installed desktop packages register `scrip://open?url=<percent-encoded-SoundCloud-URL>`. Linux packages also advertise the `soundcloud` scheme; Windows setup registers `scrip` for the current user. A source checkout alone does not register these handlers. Desktop command-line arguments also accept ordinary SoundCloud URLs and forward them to the running instance.
 
-For ordinary link clicks in browser pages, an optional extension is supplied in [`packaging/browser-link-bridge/`](https://github.com/sykia/sange/tree/main/packaging/browser-link-bridge):
+For ordinary link clicks in browser pages, an optional extension is supplied in [`packaging/browser-link-bridge/`](https://github.com/sosanii/sange/tree/main/packaging/browser-link-bridge):
 
 - Chromium browsers: open the extensions page, enable developer mode and choose **Load unpacked**, selecting that directory from the downloaded/cloned source.
 - Firefox development install: open **about:debugging → This Firefox → Load Temporary Add-on** and select its `manifest.json`. Permanent Firefox distribution requires signing.

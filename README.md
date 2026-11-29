@@ -7,25 +7,25 @@
 <p align="center">Your SoundCloud music, in a dedicated player for macOS, Windows, Linux and Android.<br>Discover personal mixes, explore artist stations and keep your favorites close.</p>
 
 <p align="center">
-  <a href="https://github.com/sykia/sange/releases/download/v2.3.0/Sange-2.3.0-macOS-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Apple_Silicon-414650?style=for-the-badge" alt="Download for macOS Apple Silicon"></a>
-  <a href="https://github.com/sykia/sange/releases/download/v2.3.0/Sange-2.3.0-macOS-x86_64.dmg"><img src="https://img.shields.io/badge/macOS-Intel-414650?style=for-the-badge" alt="Download for macOS Intel"></a>
-  <a href="https://github.com/sykia/sange/releases/download/v2.3.0/Sange-2.3.0-Windows-x64.exe"><img src="https://img.shields.io/badge/Windows_10%2F11-EXE-414650?style=for-the-badge" alt="Download for Windows 10 and 11 x64"></a>
-  <a href="https://github.com/sykia/sange/releases/download/v2.3.0/Sange-2.3.0-debian13-amd64.deb"><img src="https://img.shields.io/badge/Debian_13-DEB-95445F?style=for-the-badge" alt="Download for Debian 13 x86-64"></a>
-  <a href="https://github.com/sykia/sange/releases/download/v2.3.0/scrip-2.3.0-1-x86_64.pkg.tar.zst"><img src="https://img.shields.io/badge/Arch_Linux-PKG-39738D?style=for-the-badge" alt="Download for Arch Linux x86-64"></a>
-  <a href="https://github.com/sykia/sange/releases/download/v2.3.0/Sange-2.3.0-Android-universal.apk"><img src="https://img.shields.io/badge/Android_9%2B-APK-3D8C68?style=for-the-badge" alt="Download for Android 9 and later"></a>
+  <a href="https://github.com/sosanii/sange/releases/download/v2.3.0/Sange-2.3.0-macOS-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Apple_Silicon-414650?style=for-the-badge" alt="Download for macOS Apple Silicon"></a>
+  <a href="https://github.com/sosanii/sange/releases/download/v2.3.0/Sange-2.3.0-macOS-x86_64.dmg"><img src="https://img.shields.io/badge/macOS-Intel-414650?style=for-the-badge" alt="Download for macOS Intel"></a>
+  <a href="https://github.com/sosanii/sange/releases/download/v2.3.0/Sange-2.3.0-Windows-x64.exe"><img src="https://img.shields.io/badge/Windows_10%2F11-EXE-414650?style=for-the-badge" alt="Download for Windows 10 and 11 x64"></a>
+  <a href="https://github.com/sosanii/sange/releases/download/v2.3.0/Sange-2.3.0-debian13-amd64.deb"><img src="https://img.shields.io/badge/Debian_13-DEB-95445F?style=for-the-badge" alt="Download for Debian 13 x86-64"></a>
+  <a href="https://github.com/sosanii/sange/releases/download/v2.3.0/scrip-2.3.0-1-x86_64.pkg.tar.zst"><img src="https://img.shields.io/badge/Arch_Linux-PKG-39738D?style=for-the-badge" alt="Download for Arch Linux x86-64"></a>
+  <a href="https://github.com/sosanii/sange/releases/download/v2.3.0/Sange-2.3.0-Android-universal.apk"><img src="https://img.shields.io/badge/Android_9%2B-APK-3D8C68?style=for-the-badge" alt="Download for Android 9 and later"></a>
 </p>
 
 <p align="center">
   <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/sykia/sange/releases/latest">Release files &amp; SHA-256</a> ·
+  <a href="https://github.com/sosanii/sange/releases/latest">Release files &amp; SHA-256</a> ·
   <a href="docs/plugins.md">Plugins</a> ·
-  <a href="https://github.com/sykia/sange/wiki">Wiki</a>
+  <a href="https://github.com/sosanii/sange/wiki">Wiki</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/sykia/sange/releases/latest"><img src="https://img.shields.io/github/v/release/sykia/sange?label=Sange&amp;color=3D8C68" alt="Latest Sange release"></a>
-  <a href="https://github.com/sykia/sange/actions/workflows/linux-cpp.yml"><img src="https://github.com/sykia/sange/actions/workflows/linux-cpp.yml/badge.svg" alt="Linux build and tests"></a>
-  <a href="https://github.com/sykia/sange/actions/workflows/licenses.yml"><img src="https://github.com/sykia/sange/actions/workflows/licenses.yml/badge.svg" alt="Licensing and release checks"></a>
+  <a href="https://github.com/sosanii/sange/releases/latest"><img src="https://img.shields.io/github/v/release/sykia/sange?label=Sange&amp;color=3D8C68" alt="Latest Sange release"></a>
+  <a href="https://github.com/sosanii/sange/actions/workflows/linux-cpp.yml"><img src="https://github.com/sosanii/sange/actions/workflows/linux-cpp.yml/badge.svg" alt="Linux build and tests"></a>
+  <a href="https://github.com/sosanii/sange/actions/workflows/licenses.yml"><img src="https://github.com/sosanii/sange/actions/workflows/licenses.yml/badge.svg" alt="Licensing and release checks"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-414650" alt="License: GPL-3.0-only"></a>
 </p>
 
@@ -72,11 +72,11 @@ cmake --build --preset debug
 ctest --test-dir build/debug --output-on-failure
 ```
 
-Run `build/debug/sange` on Linux or `build/debug/sange.exe` on Windows. For platform-specific setup, see [macOS](https://github.com/sykia/sange/blob/main/docs/macos.md) or the [Android build script](scripts/build_android.sh). macOS release builds use Qt 6.12.0.
+Run `build/debug/sange` on Linux or `build/debug/sange.exe` on Windows. For platform-specific setup, see [macOS](https://github.com/sosanii/sange/blob/main/docs/macos.md) or the [Android build script](scripts/build_android.sh). macOS release builds use Qt 6.12.0.
 
 ## Documentation
 
-[Wiki](https://github.com/sykia/sange/wiki) · [Plugins](docs/plugins.md) · [Playback](docs/system-media-and-streaming.md) · [Diagnostics](https://github.com/sykia/sange/blob/main/docs/diagnostics.md) · [Windows troubleshooting](docs/windows-install.md)
+[Wiki](https://github.com/sosanii/sange/wiki) · [Plugins](docs/plugins.md) · [Playback](docs/system-media-and-streaming.md) · [Diagnostics](https://github.com/sosanii/sange/blob/main/docs/diagnostics.md) · [Windows troubleshooting](docs/windows-install.md)
 
 ## License
 

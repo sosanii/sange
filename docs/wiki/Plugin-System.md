@@ -69,7 +69,7 @@ Save as `pause-button.json`, install it and enable it. The **Pause** button appe
 }
 ```
 
-Complete examples: [sleep timer](https://github.com/sykia/sange/blob/main/examples/plugins/sleep-timer.json), [queue tools](https://github.com/sykia/sange/blob/main/examples/plugins/queue-tools.json), [Calm Studio](https://github.com/sykia/sange/blob/main/examples/plugins/calm-studio.json).
+Complete examples: [sleep timer](https://github.com/sosanii/sange/blob/main/examples/plugins/sleep-timer.json), [queue tools](https://github.com/sosanii/sange/blob/main/examples/plugins/queue-tools.json), [Calm Studio](https://github.com/sosanii/sange/blob/main/examples/plugins/calm-studio.json).
 
 ### Limits
 
@@ -102,7 +102,7 @@ python3 scripts/package_qml_plugin.py \
 
 Install the generated JSON, not the empty-source template. The packager embeds QML only, not sidecar assets or compiled shaders. **Reload code** recreates the installed source; it does not reread an external QML file. Updates still require repackaging and reinstalling with a higher version.
 
-Use lifecycle-owned objects and reversible `Binding` overrides guarded by `sdk.active`. Arbitrary assignments and external side effects are not rolled back automatically. See the [QML SDK](https://github.com/sykia/sange/blob/main/docs/plugin-runtime.md) for lifecycle and UI discovery details.
+Use lifecycle-owned objects and reversible `Binding` overrides guarded by `sdk.active`. Arbitrary assignments and external side effects are not rolled back automatically. See the [QML SDK](https://github.com/sosanii/sange/blob/main/docs/plugin-runtime.md) for lifecycle and UI discovery details.
 
 ### Recover from faulty code
 
@@ -116,7 +116,7 @@ For a source build, use `build/debug/scrip --no-plugin-code` (Windows: `build/de
 
 ## Reference
 
-[Declarative API reference](https://github.com/sykia/sange/blob/main/docs/plugin-api-v2-reference.md) · [QML SDK](https://github.com/sykia/sange/blob/main/docs/plugin-runtime.md) · [Manifest validator](https://github.com/sykia/sange/blob/main/src/pluginmanifest.cpp) · [Examples](https://github.com/sykia/sange/tree/main/examples/plugins)
+[Declarative API reference](https://github.com/sosanii/sange/blob/main/docs/plugin-api-v2-reference.md) · [QML SDK](https://github.com/sosanii/sange/blob/main/docs/plugin-runtime.md) · [Manifest validator](https://github.com/sosanii/sange/blob/main/src/pluginmanifest.cpp) · [Examples](https://github.com/sosanii/sange/tree/main/examples/plugins)
 
 ---
 [Building from Source →](Building-from-Source) · [Troubleshooting](Troubleshooting)

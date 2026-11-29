@@ -92,7 +92,7 @@ Lyrics and metadata depend on their providers. Audio-reactive visuals depend on 
 
 ## Detailed guides
 
-[Recommendations](https://github.com/sykia/sange/blob/main/docs/recommendations.md) · [Library tools](https://github.com/sykia/sange/blob/main/docs/library-tools.md) · [Track search](https://github.com/sykia/sange/blob/main/docs/track-search.md) · [Queue actions](https://github.com/sykia/sange/blob/main/docs/queue-actions.md) · [Playlists and profiles](https://github.com/sykia/sange/blob/main/docs/social-and-playlists.md) · [Comments](https://github.com/sykia/sange/blob/main/docs/comments.md) · [Track page and lyrics](https://github.com/sykia/sange/blob/main/docs/track-page.md) · [Streaming preferences](https://github.com/sykia/sange/blob/main/docs/system-media-and-streaming.md) · [Discord](https://github.com/sykia/sange/blob/main/docs/discord-presence.md)
+[Recommendations](https://github.com/sosanii/sange/blob/main/docs/recommendations.md) · [Library tools](https://github.com/sosanii/sange/blob/main/docs/library-tools.md) · [Track search](https://github.com/sosanii/sange/blob/main/docs/track-search.md) · [Queue actions](https://github.com/sosanii/sange/blob/main/docs/queue-actions.md) · [Playlists and profiles](https://github.com/sosanii/sange/blob/main/docs/social-and-playlists.md) · [Comments](https://github.com/sosanii/sange/blob/main/docs/comments.md) · [Track page and lyrics](https://github.com/sosanii/sange/blob/main/docs/track-page.md) · [Streaming preferences](https://github.com/sosanii/sange/blob/main/docs/system-media-and-streaming.md) · [Discord](https://github.com/sosanii/sange/blob/main/docs/discord-presence.md)
 
 ---
 [Plugin System →](Plugin-System) · [FAQ](FAQ)

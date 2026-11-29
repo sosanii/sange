@@ -50,7 +50,7 @@ The diagram groups responsibilities; these are in-process components, except the
 | `tests/`, `.github/workflows/` | Regression fixtures and CI |
 | `packaging/`, `scripts/` | Platform deployment and build helpers |
 
-Browse the [source tree](https://github.com/sykia/sange). Paths describe current source; they do not imply every published binary contains the newest implementation.
+Browse the [source tree](https://github.com/sosanii/sange). Paths describe current source; they do not imply every published binary contains the newest implementation.
 
 ## QML boundary
 

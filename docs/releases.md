@@ -280,3 +280,21 @@ in-place upgrade. At the user's request, release build dispatches use
 `reuse_validation=true`, and the release-body marker `sange:reuse-validation`
 prevents automatically repeating the already-completed regression/installer
 audits. Ordinary CI and unmarked future releases keep their default checks.
+
+## 2.3.0 build provenance
+
+- Application and canonical source archive: `c8ef57eece4d4832a44ee7b2f1893c5b99f22c4e`.
+- Native macOS packages: Actions run `46268551665`, both architectures.
+- Native Debian 13 executable: Actions run `46268555369`; the test job was skipped.
+- Native Windows CMake/AOT executable: Actions run `46269050453`, using matching
+  Qt 6.12.0 tools and headers. A first portable-kit attempt failed because its
+  Clang headers contained Linux absolute symlinks; the kit was repacked with
+  dereferenced links and the native build succeeded. The local bytecode fallback
+  was not used for the published executable.
+- Android was rebuilt from the same frozen sources for ARM64, ARMv7 and x86-64,
+  with version code 20300 and the established release certificate.
+- Arch's binary package requires Qt 6.12.1, matching its local release toolchain.
+- Existing validation was reused at the user's explicit request. No regression,
+  installer or published-release audit workflows were repeated for publication.
+- The updater now accepts the current repository owner. Versions through 2.2.0
+  require one manual in-place upgrade after the GitHub-owner migration.

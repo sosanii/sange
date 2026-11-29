@@ -1,0 +1,20 @@
+{
+  "version": "2.3.0",
+  "platforms": [
+    "Windows",
+    "Linux-DEB",
+    "Linux-Arch",
+    "Android"
+  ],
+  "application_code_commit": "c8ef57eece4d4832a44ee7b2f1893c5b99f22c4e",
+  "base_materials": {
+    "url": "https://github.com/sykia/sange/releases/download/v1.4.0/compliance.tar.gz",
+    "sha256": "3c0754508063c0215acc46cbabb78e4c8ba524d05af9937e807f61dd2eb12aeb"
+  },
+  "materials_overlay": {
+    "name": "compliance-update.tar.gz",
+    "sha256": "5021ef7e39beede6842b7a697685137d12f67f090db518d32b8b88b7220f76f7"
+  },
+  "source_archive_commit": "c8ef57eece4d4832a44ee7b2f1893c5b99f22c4e",
+  "validation_reused": true
+}

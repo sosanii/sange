@@ -13,11 +13,11 @@ If a callback attempt expires, begin a fresh attempt. Authorization has a ten-mi
 3. If present, compare its SHA-256 with `SHA256SUMS` from the same release; see [Installation](Installation#verify-a-download).
 4. If the hash differs, download again. If it matches, report the failure stage and Protection history event. On managed PCs, provide that information to your administrator.
 
-The public 2.1.0 installer has no publisher certificate signature. See [Windows installation notes](https://github.com/sykia/sange/blob/main/docs/windows-install.md).
+The public 2.1.0 installer has no publisher certificate signature. See [Windows installation notes](https://github.com/sosanii/sange/blob/main/docs/windows-install.md).
 
 ## An older version cannot download updates
 
-Download the current package manually from [Releases](https://github.com/sykia/sange/releases/latest) and install over the existing app. Older binaries can reject the new download path after the repository rename. Preserve application data and do not uninstall first.
+Download the current package manually from [Releases](https://github.com/sosanii/sange/releases/latest) and install over the existing app. Older binaries can reject the new download path after the repository rename. Preserve application data and do not uninstall first.
 
 ## Android will not install an update
 
@@ -32,7 +32,7 @@ Check Android version (9+), available storage and the package source. An update 
 
 Sange does not silently substitute a preview. A stream failure alone does not establish a region or subscription restriction. **Data saver** and **Standard** choose among returned streams; neither unlocks unavailable audio. Disabling **Preload** stops speculative loading, while current playback still needs buffering and network access.
 
-For Android background failures, include device/OS, whether the screen was off, the failure time and whether playback resumes after reopening. See [Android playback diagnostics](https://github.com/sykia/sange/blob/main/docs/android-playback-diagnostics.md) for developer investigation.
+For Android background failures, include device/OS, whether the screen was off, the failure time and whether playback resumes after reopening. See [Android playback diagnostics](https://github.com/sosanii/sange/blob/main/docs/android-playback-diagnostics.md) for developer investigation.
 
 ## Search cannot find a track in a collection
 
@@ -44,15 +44,15 @@ HTTP 429 means the service is limiting requests. Sange observes server cooldowns
 
 Let the cooldown finish instead of repeatedly refreshing or signing in. App-wide cooldowns survive sign-out within the running process. A general API cooldown can also delay stream resolution and preloading; some narrower cooldowns affect only their request group.
 
-Foreground reads may retry up to twice after rate limits, selected temporary network failures or HTTP 502/503/504. Writes do not automatically retry ambiguous failures. After a failed comment or playlist write, inspect the remote result before submitting again. Repeated action clicks do not bypass SoundCloud quotas. See [request coordination details](https://github.com/sykia/sange/blob/main/docs/api-quotas.md).
+Foreground reads may retry up to twice after rate limits, selected temporary network failures or HTTP 502/503/504. Writes do not automatically retry ambiguous failures. After a failed comment or playlist write, inspect the remote result before submitting again. Repeated action clicks do not bypass SoundCloud quotas. See [request coordination details](https://github.com/sosanii/sange/blob/main/docs/api-quotas.md).
 
 ## Follow controls are unavailable or a subscription did not change
 
-Follow controls wait for account subscription synchronization. Retry the initial load when the control offers it. A failed follow/unfollow request retains the last confirmed state; following your own account is not supported. See [artist following](https://github.com/sykia/sange/blob/main/docs/following.md).
+Follow controls wait for account subscription synchronization. Retry the initial load when the control offers it. A failed follow/unfollow request retains the last confirmed state; following your own account is not supported. See [artist following](https://github.com/sosanii/sange/blob/main/docs/following.md).
 
 ## A track has no waveform or some information is missing
 
-Track information shows only valid supplied fields. An unavailable or unsupported waveform image falls back to the normal progress line, which remains seekable. Missing metadata does not imply a deleted track, and Sange does not synthesize a waveform or infer a release date from the upload date. See [track information](https://github.com/sykia/sange/blob/main/docs/track-information.md).
+Track information shows only valid supplied fields. An unavailable or unsupported waveform image falls back to the normal progress line, which remains seekable. Missing metadata does not imply a deleted track, and Sange does not synthesize a waveform or infer a release date from the upload date. See [track information](https://github.com/sosanii/sange/blob/main/docs/track-information.md).
 
 ## SoundCloud links stay in the browser
 
@@ -82,11 +82,11 @@ When a system tray is available, closing the window hides it. Restore Sange from
 
 ## Discord activity is missing
 
-Enable the optional integration in Sange and activity sharing in Discord. The Discord desktop client must be running locally. Clearing a custom Application ID restores the shared default. Android does not support this integration. Some presentation details and buttons depend on Discord's client and viewer. See [Discord guide](https://github.com/sykia/sange/blob/main/docs/discord-presence.md).
+Enable the optional integration in Sange and activity sharing in Discord. The Discord desktop client must be running locally. Clearing a custom Application ID restores the shared default. Android does not support this integration. Some presentation details and buttons depend on Discord's client and viewer. See [Discord guide](https://github.com/sosanii/sange/blob/main/docs/discord-presence.md).
 
 ## Report a problem
 
-Open [GitHub Issues](https://github.com/sykia/sange/issues) and include:
+Open [GitHub Issues](https://github.com/sosanii/sange/issues) and include:
 
 - Sange version, OS/version and installation source.
 - Steps to reproduce, expected result and actual result.

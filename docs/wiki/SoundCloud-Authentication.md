@@ -56,7 +56,7 @@ Sign-out clears local authentication and account state immediately, independentl
 
 For owners of a registered SoundCloud application, `SCRIP_AUTH_MODE=local` bypasses the Worker and exchanges tokens directly with SoundCloud. Set your own `SOUNDCLOUD_CLIENT_ID` and `SOUNDCLOUD_CLIENT_SECRET` outside the repository before launching. Environment values override saved application parameters. This is an advanced mode, not a requirement for regular installation.
 
-Implementation: [SoundCloud controller](https://github.com/sykia/sange/blob/main/src/soundcloud.cpp), [secure store](https://github.com/sykia/sange/blob/main/src/secretstore.cpp), [authentication Worker](https://github.com/sykia/sange/tree/main/worker).
+Implementation: [SoundCloud controller](https://github.com/sosanii/sange/blob/main/src/soundcloud.cpp), [secure store](https://github.com/sosanii/sange/blob/main/src/secretstore.cpp), [authentication Worker](https://github.com/sosanii/sange/tree/main/worker).
 
 ---
 [Troubleshooting →](Troubleshooting) · [FAQ](FAQ)

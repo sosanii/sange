@@ -9,7 +9,7 @@ url='https://github.com/sykia/sange'
 depends=('libsecret' 'qt6-base' 'qt6-declarative' 'qt6-multimedia' 'qt6-multimedia-ffmpeg' 'kwindowsystem' 'libxcb')
 makedepends=('cmake' 'ninja')
 source=("$url/releases/download/v$pkgver/Sange-$pkgver-source.tar.gz")
-sha256sums=('a3ab92dfa2eb9f6fe63fca4d0d552d753b0297637731ba61d5c2b729ec1ff5a0')
+sha256sums=('b52415b7f3f226f4585d92c0334f50f9d09e029498f29e3ee5494ae1585acbe7')
 build() {
     cmake -S "Sange-$pkgver" -B build -G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
     cmake --build build --parallel 2
