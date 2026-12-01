@@ -33,9 +33,9 @@
 
 Install the package for your platform and sign in through the official SoundCloud page in your browser. Sange uses the official SoundCloud API.
 
-**2.3.1** adds a ten-band equalizer, improves Discovery Wave recommendations and stream recovery, and strengthens update handling. See the [release notes](release-notes/2.3.1.md). macOS requires 14.4+.
+**2.3.1** adds a ten-band equalizer, improves Discovery Wave recommendations and stream recovery, and strengthens update handling. See the [release notes](release-notes/2.3.1.md). macOS requires 14.4+ and the disk images are not Apple-notarized.
 
-Install over your existing application to keep settings and music data. Version 2.2.0 and older builds require a one-time manual download of 2.3.0 after the GitHub repository-owner migration. See the [upgrade notes](release-notes/2.3.0.md#updating).
+Install over your existing application to keep settings and music data. Version 2.2.0 and older builds require a one-time manual download of the current release after the GitHub repository-owner migration. See the [upgrade notes](release-notes/2.3.1.md#updating).
 
 ## Your music, your rhythm
 

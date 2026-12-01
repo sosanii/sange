@@ -5,11 +5,11 @@ license=('GPL-3.0-only')
 pkgdesc='Настольный плеер для SoundCloud'
 # Для каждого выпуска обновляйте версию и SHA-256 архива исходников.
 arch=('x86_64')
-url='https://github.com/sykia/sange'
+url='https://github.com/sosanii/sange'
 depends=('libsecret' 'qt6-base' 'qt6-declarative' 'qt6-multimedia' 'qt6-multimedia-ffmpeg' 'kwindowsystem' 'libxcb')
 makedepends=('cmake' 'ninja')
 source=("$url/releases/download/v$pkgver/Sange-$pkgver-source.tar.gz")
-sha256sums=('b52415b7f3f226f4585d92c0334f50f9d09e029498f29e3ee5494ae1585acbe7')
+sha256sums=('c0c074fb659d2223de8d7d1aa9d909a025ee5c7232dcd8f55f0b477e9885d41d')
 build() {
     cmake -S "Sange-$pkgver" -B build -G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
     cmake --build build --parallel 2

@@ -305,3 +305,14 @@ audits. Ordinary CI and unmarked future releases keep their default checks.
   installer or published-release audit workflows were repeated for publication.
 - The updater now accepts the current repository owner. Versions through 2.2.0
   require one manual in-place upgrade after the GitHub-owner migration.
+
+## 2.3.1 build provenance
+
+- Application and canonical source archive: `3034ad6467674cf433ec34416f7d6ed61c1bdca8`.
+- Native macOS build and packaging: Actions run `46672110995`.
+- Native Debian 13 build: Actions run `46672146312`.
+- Native Windows build and startup check: Actions run `46672322289`.
+- Windows draft installer upgrade from 2.3.0: Actions run `46673871115`.
+- The Android universal APK retains the previous signing certificate and uses
+  version code 20301. The Android emulator preserved application data when
+  upgrading from 2.3.0 and passed the playback lifecycle instrumentation.

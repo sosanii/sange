@@ -7,7 +7,8 @@
 - Recover stalled SoundCloud streams from the saved position and retry account restoration when the desktop keyring becomes available.
 - Improve Android headset controls during buffering and resume paused background playback through the media service.
 - Discover updates through the stable GitHub repository ID, revalidate cached release metadata, and check Android update package identity, version and signing certificate.
-- Bundle Latin and Cyrillic interface fonts, fix profile disclosure arrows, and improve touch input in mobile search filters.
+- Show update notes, download size, speed, time remaining, last check and installation status. Add a setting for automatic checks.
+- Bundle Latin and Cyrillic interface fonts, fix profile disclosure arrows, and improve touch input, filter scrolling and playlist overlays on Android.
 - Add regression coverage for update metadata, audio settings, playback recovery and Android media actions.
 
 ## 2.3.0 — November 29, 2026
