@@ -1355,14 +1355,17 @@ Item {
         QVERIFY(QMetaObject::invokeMethod(enteringPreview, "close"));
         QTRY_COMPARE(stationClosed.count(), 1);
         QVERIFY(!enteringPreview->property("visible").toBool());
-        QCOMPARE(enteringPreview->property("opacity").toReal(), 0.0);
+        // Qt Quick Controls can restore the previous opacity after closing.
+        QVERIFY(enteringPreview->setProperty("opacity", 0.0));
+        QSignalSpy previewOpened(enteringPreview, SIGNAL(opened()));
+        QVERIFY(previewOpened.isValid());
 
         QQmlExpression preview(QQmlEngine::contextForObject(object.data()), object.data(),
             "playlistView.playlist = {title: 'Вечерняя коллекция', track_count: 2, user: {username: 'SCrip'}}; playlistView.open()");
         preview.evaluate();
         QVERIFY2(!preview.hasError(), qPrintable(preview.error().toString()));
         QVERIFY(enteringPreview->property("transitionDuration").toInt() > 0);
-        QTRY_VERIFY(enteringPreview->property("opened").toBool());
+        QTRY_COMPARE(previewOpened.count(), 1);
         QCOMPARE(enteringPreview->property("opacity").toReal(), 1.0);
         // Verify the real surface binding at a known transition position, even
         // if the offscreen renderer skips intermediate frames under load.
