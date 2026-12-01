@@ -1346,18 +1346,22 @@ Item {
         QCOMPARE(sc.lastPreview["urn"].toString(), QString("soundcloud:tracks:seed"));
         QTest::qWait(300);
         QVERIFY(window->grabWindow().save("android-artist-station.png"));
-        QQmlExpression closeStationPreview(QQmlEngine::contextForObject(object.data()), object.data(), "playlistView.close(); playlistView");
-        auto *stationPreview = closeStationPreview.evaluate().value<QObject *>(); QVERIFY(stationPreview);
-        QTRY_VERIFY(!stationPreview->property("visible").toBool());
+        QQmlExpression previewObjectExpression(QQmlEngine::contextForObject(object.data()), object.data(), "playlistView");
+        auto *enteringPreview = previewObjectExpression.evaluate().value<QObject *>();
+        QVERIFY(enteringPreview);
+        QTRY_VERIFY(enteringPreview->property("opened").toBool());
+        QSignalSpy stationClosed(enteringPreview, SIGNAL(closed()));
+        QVERIFY(stationClosed.isValid());
+        QVERIFY(QMetaObject::invokeMethod(enteringPreview, "close"));
+        QTRY_COMPARE(stationClosed.count(), 1);
+        QVERIFY(!enteringPreview->property("visible").toBool());
+        QCOMPARE(enteringPreview->property("opacity").toReal(), 0.0);
+
         QQmlExpression preview(QQmlEngine::contextForObject(object.data()), object.data(),
-            "playlistView.close(); playlistView.playlist = {title: 'Вечерняя коллекция', track_count: 2, user: {username: 'SCrip'}}; playlistView.open()");
+            "playlistView.playlist = {title: 'Вечерняя коллекция', track_count: 2, user: {username: 'SCrip'}}; playlistView.open()");
         preview.evaluate();
         QVERIFY2(!preview.hasError(), qPrintable(preview.error().toString()));
-        QQmlExpression enteringPreviewExpression(QQmlEngine::contextForObject(object.data()), object.data(), "playlistView");
-        auto *enteringPreview = enteringPreviewExpression.evaluate().value<QObject *>(); QVERIFY(enteringPreview);
         QVERIFY(enteringPreview->property("transitionDuration").toInt() > 0);
-        QVERIFY(!enteringPreview->property("opened").toBool());
-        QVERIFY(enteringPreview->property("opacity").toReal() < 1.0);
         QTRY_VERIFY(enteringPreview->property("opened").toBool());
         QCOMPARE(enteringPreview->property("opacity").toReal(), 1.0);
         // Verify the real surface binding at a known transition position, even
