@@ -152,7 +152,7 @@ Column {
                                         placeholderText: modelData.hint
                                         Accessible.name: ({genres: qsTr("Жанры через запятую"), tags: qsTr("Теги через запятую"), durationFrom: qsTr("Длительность от, секунды"), durationTo: qsTr("Длительность до, секунды"), bpmFrom: qsTr("BPM от"), bpmTo: qsTr("BPM до"), createdFrom: qsTr("Загружено с, ГГГГ-ММ-ДД"), createdTo: qsTr("Загружено по, ГГГГ-ММ-ДД")})[modelData.key]
                                         color: root.host.ink; placeholderTextColor: Qt.alpha(root.host.muted, 0.7)
-                                        selectByMouse: true; font.pixelSize: 12
+                                        selectByMouse: !root.mobile; font.pixelSize: 12
                                         inputMethodHints: modelData.key.startsWith("duration") || modelData.key.startsWith("bpm") ? Qt.ImhDigitsOnly : Qt.ImhNone
                                         background: Rectangle {
                                             color: "transparent"; radius: 8

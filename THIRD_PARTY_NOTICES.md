@@ -21,6 +21,14 @@ Compatibility of other dependencies and GPL requirements for sources, license no
 
 - https://ffmpeg.org/legal.html
 
+## Interface fonts
+
+Google Sans Flex and Google Sans are distributed under the SIL Open Font
+License 1.1. The bundled variable fonts are subsets for Latin and Cyrillic,
+respectively. The original copyright and license texts are in `resources/fonts`
+and embedded alongside the fonts. The upstream files are from
+[Google Fonts revision 3be84ec](https://github.com/google/fonts/tree/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl).
+
 ## Other dependencies
 
 Linux uses system libsecret (LGPL-2.1-or-later) for Secret Service; it is dynamically linked and is not bundled in the Sange package. Source and license: https://gitlab.gnome.org/GNOME/libsecret.

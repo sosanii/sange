@@ -3,64 +3,135 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstring>
 #include <numbers>
 
-void AudioDsp::configure(int rate, int channels, const std::array<double, 5> &gains)
+void AudioDsp::Bank::configure(int rate, int channels, const Gains &gains)
 {
-    m_channels = channels;
-    double maximum = 0;
-    for (int i = 0; i < 5; ++i) {
-        const double db = std::clamp(gains[i], -12.0, 12.0);
-        maximum = std::max(maximum, db);
+    bool boosted = false;
+    for (int i = 0; i < bandCount; ++i) {
+        auto &f = filters[i];
+        const double db = std::isfinite(gains[i]) ? std::clamp(gains[i], -12.0, 12.0) : 0;
+        f.active = db != 0 && frequencies[i] < rate * 0.5;
+        if (!f.active) continue;
+
+        f.memory.assign(channels, {});
+        boosted |= db > 0;
         const double a = std::pow(10.0, db / 40);
-        const double omega = 2 * std::numbers::pi * std::min(frequencies[i], rate * 0.45) / rate;
-        const double alpha = std::sin(omega) / 1.4; // Q = 0.7, broad musical bands.
+        const double omega = 2 * std::numbers::pi * frequencies[i] / rate;
+        const double q = i < legacyBandCount ? 0.7 : 1.4;
+        const double alpha = std::sin(omega) / (2 * q);
         const double denominator = 1 + alpha / a;
-        auto &f = m_filters[i];
         f.b0 = (1 + alpha * a) / denominator;
         f.b1 = -2 * std::cos(omega) / denominator;
         f.b2 = (1 - alpha * a) / denominator;
         f.a1 = f.b1;
         f.a2 = (1 - alpha / a) / denominator;
-        f.memory.resize(channels);
     }
-    // Automatic headroom for boosted bands. Final limiting guards extreme overlaps.
-    m_headroom = std::pow(10.0, -maximum / 20);
+
+    headroom = 1;
+    if (!boosted) return;
+    // The full cascade can peak between two boosted bands.
+    double peak = 1;
+    for (int i = 0; i < 512; ++i) {
+        const double frequency = 16 * std::pow(rate / 32.0, i / 511.0);
+        peak = std::max(peak, magnitude(2 * std::numbers::pi * frequency / rate));
+    }
+    for (const double frequency : frequencies) {
+        if (frequency < rate * 0.5)
+            peak = std::max(peak, magnitude(2 * std::numbers::pi * frequency / rate));
+    }
+    headroom = 1 / peak;
 }
+
+double AudioDsp::Bank::magnitude(double radians) const
+{
+    const auto z = std::polar(1.0, -radians);
+    const auto z2 = z * z;
+    double gain = 1;
+    for (const auto &f : filters) {
+        if (f.active)
+            gain *= std::abs((f.b0 + f.b1 * z + f.b2 * z2) / (1.0 + f.a1 * z + f.a2 * z2));
+    }
+    return gain;
+}
+
+void AudioDsp::Bank::reset()
+{
+    for (auto &f : filters) std::fill(f.memory.begin(), f.memory.end(), std::array<double, 2>{});
+}
+
+double AudioDsp::Bank::process(double value, int channel)
+{
+    for (auto &f : filters) {
+        if (!f.active) continue;
+        auto &z = f.memory[channel];
+        const double output = f.b0 * value + z[0];
+        z[0] = f.b1 * value - f.a1 * output + z[1];
+        z[1] = f.b2 * value - f.a2 * output;
+        value = output;
+    }
+    return value * headroom;
+}
+
+void AudioDsp::configure(int rate, int channels, const Gains &gains)
+{
+    m_requested = gains;
+    if (rate == m_rate && channels == m_channels && channels > 0) return;
+    m_rate = rate;
+    m_channels = channels;
+    m_transitionFrames = std::max(1, rate / 25); // 40 ms
+    m_applied = gains;
+    m_remainingFrames = 0;
+    m_current.configure(rate, channels, gains);
+}
+
 void AudioDsp::reset()
 {
-    for (auto &f : m_filters) for (auto &state : f.memory) state = {};
+    m_remainingFrames = 0;
+    if (m_requested != m_applied) m_current.configure(m_rate, m_channels, m_requested);
+    m_applied = m_requested;
+    m_current.reset();
 }
+
 void AudioDsp::process(float *samples, int frames)
 {
+    // Crossfade two stable cascades and apply the latest request after the fade.
     for (int frame = 0; frame < frames; ++frame) {
+        if (!m_remainingFrames && m_requested != m_applied) {
+            m_next.configure(m_rate, m_channels, m_requested);
+            m_target = m_requested;
+            m_remainingFrames = m_transitionFrames;
+        }
+        const double mix = m_remainingFrames ? 1.0 - double(m_remainingFrames) / m_transitionFrames : 1.0;
         for (int channel = 0; channel < m_channels; ++channel) {
-            double value = samples[frame * m_channels + channel];
-            if (!std::isfinite(value)) value = 0;
-            for (auto &f : m_filters) {
-                auto &z = f.memory[channel];
-                const double output = f.b0 * value + z[0];
-                z[0] = f.b1 * value - f.a1 * output + z[1];
-                z[1] = f.b2 * value - f.a2 * output;
-                value = output;
-            }
-            samples[frame * m_channels + channel] = std::clamp(value * m_headroom, -1.0, 1.0);
+            auto &sample = samples[frame * m_channels + channel];
+            const double input = std::isfinite(sample) ? sample : 0;
+            double output = m_current.process(input, channel);
+            if (m_remainingFrames) output = std::lerp(output, m_next.process(input, channel), mix);
+            sample = std::clamp(output, -1.0, 1.0);
+        }
+        if (m_remainingFrames && --m_remainingFrames == 0) {
+            std::swap(m_current, m_next);
+            m_applied = m_target;
         }
     }
 }
+
 QVariantList AudioDsp::response() const
 {
     QVariantList result;
-    for (int i = 0; i < 80; ++i) {
-        const double frequency = 30 * std::pow(18000.0 / 30, i / 79.0);
-        const auto z = std::polar(1.0, -2 * std::numbers::pi * frequency / 48000);
-        const auto z2 = z * z;
-        double gain = m_headroom;
-        for (const auto &f : m_filters)
-            gain *= std::abs((f.b0 + f.b1 * z + f.b2 * z2) / (1.0 + f.a1 * z + f.a2 * z2));
-        result.append(20 * std::log10(gain));
+    for (int i = 0; i < 161; ++i) {
+        const double frequency = 20 * std::pow(20000.0 / 20, i / 160.0);
+        const double radians = 2 * std::numbers::pi * std::min(frequency, m_rate * 0.5) / m_rate;
+        result.append(20 * std::log10(m_current.magnitude(radians) * m_current.headroom));
     }
     return result;
+}
+
+double AudioDsp::headroomDb() const
+{
+    return 20 * std::log10(m_current.headroom);
 }
 QVariantList AudioDsp::spectrum(const float *samples, int frames, int channels, int rate)
 {
@@ -132,7 +203,7 @@ struct AudioEffects::Worker : QObject {
         connect(&m_pump, &QTimer::timeout, this, [this] { pump(); });
         spectrumClock.start();
     }
-    void setGains(const std::array<double, 5> &gains) {
+    void setGains(const AudioDsp::Gains &gains) {
         m_gains = gains;
         if (m_format.isValid()) m_dsp.configure(m_format.sampleRate(), m_format.channelCount(), gains);
     }
@@ -140,15 +211,15 @@ struct AudioEffects::Worker : QObject {
     void clear() {
         m_pump.stop(); m_output = nullptr;
         if (m_sink) m_sink->reset();
-        m_sink.reset(); m_format = {};
-        m_pending.clear(); m_pendingOffset = 0; m_processed.clear(); m_dsp.reset();
+        m_sink.reset(); m_inputFormat = {}; m_format = {};
+        m_pending.clear(); m_pendingOffset = 0; m_processed.clear(); m_dsp = AudioDsp{};
     }
     bool write(const QAudioBuffer &, double, const QAudioDevice &);
     void pump();
     std::shared_ptr<Shared> shared;
-    std::array<double, 5> m_gains{};
+    AudioDsp::Gains m_gains{};
     AudioDsp m_dsp;
-    QAudioFormat m_format;
+    QAudioFormat m_inputFormat, m_format;
     QAudioDevice m_device;
     std::unique_ptr<QAudioSink> m_sink;
     QIODevice *m_output = nullptr;
@@ -170,7 +241,7 @@ AudioEffects::~AudioEffects() {
     QMetaObject::invokeMethod(m_worker, [this] { m_worker->clear(); }, Qt::BlockingQueuedConnection);
     m_thread.quit(); m_thread.wait();
 }
-void AudioEffects::setGains(const std::array<double, 5> &gains) {
+void AudioEffects::setGains(const AudioDsp::Gains &gains) {
     QMetaObject::invokeMethod(m_worker, [this, gains] { m_worker->setGains(gains); }, Qt::QueuedConnection);
 }
 void AudioEffects::setVolume(double volume) {
@@ -265,15 +336,18 @@ QByteArray AudioEffects::floatSamples(const QAudioBuffer &buffer)
 bool AudioEffects::Worker::write(const QAudioBuffer &buffer, double volume, const QAudioDevice &device)
 {
     if (!buffer.isValid() || buffer.frameCount() <= 0) return true;
-    QAudioFormat format = buffer.format();
-    format.setSampleFormat(QAudioFormat::Float);
-    if (!m_sink || m_format != format || m_device != device) {
+    const auto inputFormat = buffer.format();
+    if (!m_sink || m_inputFormat != inputFormat || m_device != device) {
         clear(); m_error.clear();
+        auto format = inputFormat;
+        format.setSampleFormat(QAudioFormat::Float);
+        if (!device.isNull() && !device.isFormatSupported(format))
+            format.setSampleFormat(QAudioFormat::Int16);
         if (device.isNull() || !device.isFormatSupported(format)) {
             m_error = sangeTr("Выходное устройство не поддерживает обработку этого аудиоформата.");
             return false;
         }
-        m_format = format; m_device = device;
+        m_inputFormat = inputFormat; m_format = format; m_device = device;
         m_dsp.configure(format.sampleRate(), format.channelCount(), m_gains);
         m_sink = std::make_unique<QAudioSink>(device, format);
         m_sink->setBufferSize(format.bytesForDuration(100000));
@@ -293,9 +367,21 @@ bool AudioEffects::Worker::write(const QAudioBuffer &buffer, double volume, cons
     m_processed = AudioEffects::floatSamples(buffer);
     m_dsp.process(reinterpret_cast<float *>(m_processed.data()), buffer.frameCount());
     if (m_pendingOffset > 0) { m_pending.remove(0, m_pendingOffset); m_pendingOffset = 0; }
-    m_pending.append(m_processed);
+    if (m_format.sampleFormat() == QAudioFormat::Float) {
+        m_pending.append(m_processed);
+    } else {
+        const auto count = buffer.sampleCount();
+        const auto offset = m_pending.size();
+        m_pending.resize(offset + count * sizeof(qint16));
+        const auto *samples = reinterpret_cast<const float *>(m_processed.constData());
+        auto *output = m_pending.data() + offset;
+        for (int i = 0; i < count; ++i) {
+            const qint16 sample = std::lround(samples[i] * (samples[i] < 0 ? 32768 : 32767));
+            std::memcpy(output + i * sizeof(sample), &sample, sizeof(sample));
+        }
+    }
     pump();
-    if (m_pending.size() - m_pendingOffset > format.bytesForDuration(250000)) {
+    if (m_pending.size() - m_pendingOffset > m_format.bytesForDuration(250000)) {
         m_error = sangeTr("Аудиовыход не успевает обрабатывать звук. Эквалайзер выключен.");
         clear(); return false;
     }

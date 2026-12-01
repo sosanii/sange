@@ -273,8 +273,9 @@ void SoundCloud::restoreQueueOrder(const QVariantMap &snapshot) {
     if (m_historyCursor < 0 || m_history[m_historyCursor] != m_queueIds.value(m_queueIndex)) recordQueueEntry();
 }
 
-void SoundCloud::next() { advancePlayback(false); }
+void SoundCloud::next() { recordWaveFeedback(false); advancePlayback(false); }
 void SoundCloud::advancePlayback(bool natural) {
+    if (natural) recordWaveFeedback(true);
     if (!natural && m_sleepAtEnd) cancelSleepTimer();
     if (natural && m_waveMode.isEmpty() && m_state.value("repeatMode").toInt() == 1) {
         if (player().isSeekable()) { seek(0); return; }

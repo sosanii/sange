@@ -11,9 +11,12 @@ QVariantList SoundCloud::equalizerGains() const {
     return result;
 }
 QVariantList SoundCloud::equalizerResponse() const {
-    AudioDsp dsp;
-    dsp.configure(48000, 0, m_equalizerGains);
-    return dsp.response();
+    return m_equalizerPreview.response();
+}
+QVariantList SoundCloud::equalizerFrequencies() const {
+    QVariantList result;
+    for (double frequency : AudioDsp::frequencies) result.append(frequency);
+    return result;
 }
 static bool permitsEqualizer(const QVariantMap &track) {
     const auto license = track.value("license").toString();
@@ -24,18 +27,28 @@ bool SoundCloud::equalizerPermitted() const {
         (m_controlsTrack.isEmpty() && m_activePlayer->source().isLocalFile()));
 }
 void SoundCloud::applyEqualizerPreset(int index) {
-    static constexpr std::array<std::array<double, 5>, 7> presets{{
-        {0, 0, 0, 0, 0}, {6, 3, 0, 0, 0}, {0, 0, 0, 3, 6}, {-3, -1, 3, 4, 0},
-        {5, 2, -2, 2, 4}, {4, 1, -2, 3, 4}, {6, 2, -1, 1, 2}
+    static constexpr std::array<AudioDsp::Gains, 7> presets{{
+        {}, {6, 2, 0, 0, 0, 4, 3}, {0, 0, 0, 2, 4, 0, 0, 0, 1, 3},
+        {-3, -1, 2, 2, 0, -4, -2, 0, 3, 0},
+        {4, 0, -2, 1, 3, 5, 2, -1, 0, 3},
+        {3, 0, -1, 3, 2, 1, 2, -2, 2, 3},
+        {5, 0, -1, 1, 2, 5, 3, -2, 1, 1}
     }};
-    if (index >= 0 && index < int(presets.size())) {
-        for (int band = 0; band < 5; ++band) setEqualizerGain(band, presets[index][band]);
-    } else if (index >= int(presets.size())) {
-        const auto saved = QSettings().value("player/equalizerPresets").toList();
-        const auto gains = saved.value(index - int(presets.size())).toMap().value("gains").toList();
-        if (gains.size() == 5)
-            for (int band = 0; band < 5; ++band) setEqualizerGain(band, gains[band].toDouble());
+    if (index < 0) return;
+    if (index < int(presets.size())) {
+        setEqualizerGains(presets[index]);
+        return;
     }
+    const auto saved = m_state.value("equalizerPresets").toList();
+    const auto values = saved.value(index - int(presets.size())).toMap().value("gains").toList();
+    if (values.size() != AudioDsp::legacyBandCount && values.size() != AudioDsp::bandCount) return;
+
+    AudioDsp::Gains gains{};
+    for (int band = 0; band < values.size(); ++band) {
+        const double db = values[band].toDouble();
+        if (std::isfinite(db)) gains[band] = qBound(-12.0, db, 12.0);
+    }
+    setEqualizerGains(gains);
 }
 void SoundCloud::saveEqualizerPreset(const QString &name) {
     const auto label = name.trimmed().left(40);
@@ -63,14 +76,26 @@ void SoundCloud::setEqualizerEnabled(bool enabled) {
     emit soundControlsChanged();
 }
 void SoundCloud::setEqualizerGain(int band, double db) {
-    if (band < 0 || band >= 5 || !std::isfinite(db)) return;
-    m_equalizerGains[band] = qBound(-12.0, db, 12.0);
-    m_playerEffects.setGains(m_equalizerGains); m_spareEffects.setGains(m_equalizerGains);
-    QSettings().setValue(QString("player/equalizer/%1").arg(band), m_equalizerGains[band]);
+    if (band < 0 || band >= AudioDsp::bandCount || !std::isfinite(db)) return;
+    auto gains = m_equalizerGains;
+    gains[band] = qBound(-12.0, db, 12.0);
+    setEqualizerGains(gains);
+}
+void SoundCloud::setEqualizerGains(const AudioDsp::Gains &gains) {
+    if (gains == m_equalizerGains) return;
+    QSettings settings;
+    for (int band = 0; band < AudioDsp::bandCount; ++band) {
+        if (gains[band] != m_equalizerGains[band])
+            settings.setValue(QString("player/equalizer/%1").arg(band), gains[band]);
+    }
+    m_equalizerGains = gains;
+    m_equalizerPreview.configure(48000, 0, gains);
+    m_playerEffects.setGains(gains);
+    m_spareEffects.setGains(gains);
     emit equalizerGainsChanged();
 }
 void SoundCloud::resetEqualizer() {
-    for (int i = 0; i < 5; ++i) setEqualizerGain(i, 0);
+    setEqualizerGains({});
 }
 void SoundCloud::setTrackVisualActive(bool enabled) {
     if (m_trackVisualActive == enabled) return;
@@ -361,6 +386,7 @@ void SoundCloud::beginCrossfade(int remainingMs) {
     m_followHistory = !m_forceNext && m_historyCursor + 1 < m_history.size()
         && m_queueIds.value(m_preloadIndex) == m_history.value(m_historyCursor + 1);
     if (m_followHistory) ++m_historyCursor;
+    recordWaveFeedback(true);
     m_queueIndex = m_preloadIndex; recordQueueEntry();
     set("queueIndex", m_queueIndex); set("queue", m_queue);
     set("current", nextTrack); set("position", 0); set("duration", nextTrack.value("duration")); set("buffering", false);

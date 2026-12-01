@@ -551,12 +551,12 @@ ApplicationWindow {
             visible: sc.signedIn && app.page === 2 && app.searchKind === "tracks"
             Layout.fillWidth: true; Layout.leftMargin: 20; Layout.rightMargin: 20
             Layout.preferredHeight: Math.min(contentHeight, app.height * 0.42)
-            contentHeight: trackFilters.height; contentWidth: width; clip: true
+            contentHeight: trackFilters.implicitHeight; contentWidth: width; clip: true
             flickableDirection: Flickable.VerticalFlick
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
             TrackSearchFilters {
-                id: trackFilters; width: parent.width
+                id: trackFilters; width: parent.width; height: implicitHeight
                 host: app; backend: sc; mobile: true
                 onSearchRequested: app.refresh()
             }
@@ -790,7 +790,8 @@ ApplicationWindow {
             objectName: "catalogueList"
             move: Transition { NumberAnimation { properties: "x,y"; duration: app.motion; easing.type: Easing.OutCubic } }
             displaced: Transition { NumberAnimation { properties: "x,y"; duration: app.motion; easing.type: Easing.OutCubic } }
-            bottomMargin: navigationFooter.height
+            bottomMargin: app.page === 4 ? 0 : navigationFooter.height
+            Layout.bottomMargin: app.page === 4 ? navigationFooter.height : 0
             visible: sc.signedIn && app.page > 0 && app.page < 5
             Layout.fillWidth: true; Layout.fillHeight: true
             clip: true; model: collectionTools.transformed ? collectionTools.filteredModel : sc.trackModel
@@ -947,6 +948,7 @@ ApplicationWindow {
             id: miniPlayer
             objectName: "playbackDock"
             visible: !!app.api.current?.title
+            enabled: !playlistView.visible
             x: 12; width: parent.width - 24; height: 72
             Accessible.name: qsTr("Открыть плеер: ") + (app.api.current?.title || "")
             onClicked: player.open()

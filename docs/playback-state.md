@@ -38,6 +38,21 @@ cache. `hlsSeekThroughCache`, run with the generated HLS fixture, also seeks
 into an uncached segment over a delayed local server and checks decoded PCM
 and clock progress before testing fully cached playback.
 
+## Recovering an interrupted stream
+
+After a stalled decoder or stream error, the controller retains the selected
+track and playback position while checking the configured SoundCloud route.
+A failed probe backs off before retrying. When connectivity returns within the
+retry budget, the controller requests a fresh stream and continues from the
+saved position or from the most recent seek. Pausing, stopping or switching
+tracks cancels the pending recovery. If all connectivity probes fail, playback
+pauses on the same track so Play can retry from the saved position.
+
+On Android, the media session handles headset play, pause and toggle commands
+during buffering as well as ordinary playback. For a play request from a
+paused background session, Android starts the playback service in the
+foreground before the app reacquires audio focus.
+
 ## Favorite synchronization
 
 After the authenticated profile loads, the controller reads every page of

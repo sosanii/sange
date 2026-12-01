@@ -28,10 +28,11 @@ There is no plaintext fallback. Linux needs a running, unlocked Secret Service. 
 
 On Linux, a locked saved session is treated as temporarily unavailable, rather than
 as a missing account. Startup reads do not open an unlock prompt. Sange retries
-failed startup reads every two seconds, up to 15 attempts, and restores the saved
-account once the desktop keyring becomes available. Unlock the keyring through
-the desktop; if the retry window has passed, restart Sange. Closing Sange does
-not sign out of SoundCloud.
+failed startup reads and temporarily empty account reads every two seconds, up
+to 15 attempts, and restores the saved account once the desktop keyring becomes
+available. After that window, returning to Sange retries the keyring again if
+no account is connected. Unlock the keyring through the desktop. Closing Sange
+does not sign out of SoundCloud.
 
 Expired tokens are refreshed through a serialized flow. Refreshed credentials must be saved successfully before API requests continue. A storage failure after server-side token rotation can require signing in again.
 

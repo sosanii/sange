@@ -77,10 +77,12 @@ Item {
                             color: navigation.section === tab.index ? host.accent : host.muted
                             Behavior on color { ColorAnimation { duration: host.motion / 2 } }
                         }
-                        Text {
+                        Item {
                             visible: tab.index > 1
                             anchors.left: label.right; anchors.leftMargin: 4; anchors.verticalCenter: label.verticalCenter
-                            text: "⌄"; font.pixelSize: 13; color: label.color
+                            width: 8; height: 6
+                            Rectangle { x: 0; y: 2; width: 5; height: 1.5; radius: 0.75; rotation: 45; antialiasing: true; color: label.color }
+                            Rectangle { x: 3; y: 2; width: 5; height: 1.5; radius: 0.75; rotation: -45; antialiasing: true; color: label.color }
                         }
                     }
                     background: Rectangle { radius: 6; color: host.ink; opacity: tab.down ? 0.06 : tab.hovered ? 0.03 : 0; Behavior on opacity { NumberAnimation { duration: host.motion * 0.5; easing.type: Easing.OutCubic } } }

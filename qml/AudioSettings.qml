@@ -18,7 +18,13 @@ ColumnLayout {
     readonly property var presets: [qsTr("Ровный"), qsTr("Больше баса"), qsTr("Больше высоких"),
         qsTr("Вокал"), qsTr("Электроника"), qsTr("Рок"), qsTr("Хип-хоп")]
         .concat((audio.equalizerPresets || []).map(entry => entry.label))
-    readonly property var frequencies: ["60", "250", "1k", "4k", "12k"]
+    readonly property var equalizerBands: Array.from(controller.equalizerFrequencies || [],
+        (frequency, index) => ({ frequency: frequency, index: index }))
+        .sort((a, b) => a.frequency - b.frequency)
+
+    function dbLabel(db) {
+        return (db > 0 ? "+" : "") + Number(db).toLocaleString(Qt.locale(), "f", 1)
+    }
 
     spacing: 8
     function clock(seconds) {
@@ -98,11 +104,19 @@ ColumnLayout {
         visible: panel.controller.equalizerAvailable
         onClicked: panel.expanded = !panel.expanded
     }
-    CheckBox {
+    RowLayout {
         visible: panel.expanded
-        text: qsTr("Включить эквалайзер")
-        checked: panel.controller.equalizerEnabled
-        onToggled: panel.controller.setEqualizerEnabled(checked)
+        Layout.fillWidth: true
+        Switch {
+            text: qsTr("Включить эквалайзер")
+            checked: !!panel.controller.equalizerEnabled
+            onToggled: panel.controller.setEqualizerEnabled(checked)
+        }
+        Item { Layout.fillWidth: true }
+        Button {
+            text: qsTr("Сбросить")
+            onClicked: panel.controller.resetEqualizer()
+        }
     }
     Label {
         visible: panel.expanded && (!panel.controller.equalizerPermitted || !!panel.controller.equalizerError)
@@ -121,62 +135,139 @@ ColumnLayout {
         Accessible.name: displayText
         onActivated: index => panel.controller.applyEqualizerPreset(index)
     }
-    Canvas {
-        id: graph
-        objectName: "equalizerResponseGraph"
+    Rectangle {
         visible: panel.expanded
         Layout.fillWidth: true
-        Layout.preferredHeight: 90
-        readonly property var response: panel.controller.equalizerResponse
-        onResponseChanged: requestPaint()
-        onPaint: {
-            const ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            ctx.strokeStyle = panel.muted
-            ctx.lineWidth = 1
-            ctx.beginPath()
-            ctx.moveTo(0, height / 2)
-            ctx.lineTo(width, height / 2)
-            ctx.stroke()
-            ctx.strokeStyle = panel.accent
-            ctx.lineWidth = 2
-            ctx.beginPath()
-            for (let i = 0; i < response.length; ++i) {
-                const x = i * width / (response.length - 1)
-                const y = height * (0.5 - Math.max(-18, Math.min(18, response[i])) / 36)
-                if (i === 0) ctx.moveTo(x, y)
-                else ctx.lineTo(x, y)
+        Layout.preferredHeight: 128
+        radius: 10
+        color: Qt.alpha(panel.ink, 0.045)
+        border.color: Qt.alpha(panel.ink, 0.12)
+
+        Canvas {
+            id: graph
+            objectName: "equalizerResponseGraph"
+            anchors.fill: parent
+            anchors.margins: 10
+            readonly property var response: panel.expanded ? (panel.controller.equalizerResponse || []) : []
+            readonly property real headroom: panel.controller.equalizerHeadroom || 0
+            onResponseChanged: requestPaint()
+            onHeadroomChanged: requestPaint()
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            Connections {
+                target: panel
+                function onAccentChanged() { graph.requestPaint() }
+                function onMutedChanged() { graph.requestPaint() }
             }
-            ctx.stroke()
+
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                if (response.length < 2 || width < 50 || height < 30) return
+
+                const left = 26
+                const right = width - 12
+                const bottom = height - 19
+                const top = 7
+                const range = Math.max(12, Math.ceil(Math.max(...Array.from(response,
+                    gain => Math.max(Math.abs(gain), Math.abs(gain - headroom)))) / 6) * 6)
+                const xAt = hz => left + Math.log(hz / 20) / Math.log(1000) * (right - left)
+                const yAt = db => top + (bottom - top) * (0.5 - db / (2 * range))
+
+                ctx.font = "10px sans-serif"
+                ctx.fillStyle = panel.muted
+                ctx.strokeStyle = Qt.alpha(panel.muted, 0.25)
+                ctx.lineWidth = 1
+                ctx.textAlign = "right"
+                ctx.textBaseline = "middle"
+                ctx.beginPath()
+                for (const db of [range, 0, -range]) {
+                    const y = yAt(db)
+                    ctx.fillText(db > 0 ? "+" + db : String(db), left - 5, y)
+                    ctx.moveTo(left, y)
+                    ctx.lineTo(right, y)
+                }
+                ctx.textAlign = "center"
+                ctx.textBaseline = "top"
+                for (const hz of [20, 100, 1000, 10000, 20000]) {
+                    const x = xAt(hz)
+                    ctx.fillText(hz >= 1000 ? hz / 1000 + "k" : String(hz), x, bottom + 5)
+                    ctx.moveTo(x, top)
+                    ctx.lineTo(x, bottom)
+                }
+                ctx.stroke()
+
+                const trace = offset => {
+                    ctx.beginPath()
+                    for (let i = 0; i < response.length; ++i) {
+                        const x = left + i / (response.length - 1) * (right - left)
+                        const y = yAt(response[i] + offset)
+                        if (i === 0) ctx.moveTo(x, y)
+                        else ctx.lineTo(x, y)
+                    }
+                }
+                if (headroom < -0.05) {
+                    trace(-headroom)
+                    ctx.strokeStyle = Qt.alpha(panel.muted, 0.75)
+                    ctx.lineWidth = 1
+                    ctx.stroke()
+                }
+                trace(0)
+                ctx.strokeStyle = panel.accent
+                ctx.lineWidth = 2
+                ctx.stroke()
+            }
         }
     }
-    RowLayout {
+    Label {
         visible: panel.expanded
         Layout.fillWidth: true
-        spacing: 0
+        wrapMode: Text.Wrap
+        color: panel.muted
+        text: qsTr("Автоматическая компенсация: %1 дБ").arg(panel.dbLabel(panel.controller.equalizerHeadroom || 0))
+    }
+    GridLayout {
+        id: equalizerSliders
+        objectName: "equalizerSliders"
+        visible: panel.expanded
+        Layout.fillWidth: true
+        columns: panel.width >= 480 ? 10 : 5
+        columnSpacing: 0
+        rowSpacing: 8
+
         Repeater {
-            model: panel.frequencies
+            model: panel.equalizerBands
             ColumnLayout {
                 id: band
-                required property int index
-                required property string modelData
+                required property var modelData
+                readonly property real gain: (panel.controller.equalizerGains || [])[modelData.index] || 0
+                readonly property string frequency: modelData.frequency < 1000
+                    ? String(modelData.frequency) : modelData.frequency / 1000 + "k"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                Slider {
+                spacing: 2
+
+                Label {
                     Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredHeight: 108
+                    color: band.gain === 0 ? panel.muted : panel.accent
+                    text: panel.dbLabel(band.gain)
+                }
+                Slider {
+                    objectName: "equalizerBand" + band.modelData.frequency
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredHeight: 88
                     orientation: Qt.Vertical
                     from: -12
                     to: 12
-                    stepSize: 1
-                    value: panel.controller.equalizerGains[band.index]
-                    Accessible.name: band.modelData + " Hz"
-                    onMoved: panel.controller.setEqualizerGain(band.index, value)
+                    stepSize: 0.5
+                    value: band.gain
+                    Accessible.name: band.modelData.frequency + " Hz"
+                    onMoved: panel.controller.setEqualizerGain(band.modelData.index, value)
                 }
                 Label {
                     Layout.alignment: Qt.AlignHCenter
                     color: panel.ink
-                    text: band.modelData
+                    text: band.frequency
                 }
             }
         }
@@ -199,7 +290,6 @@ ColumnLayout {
                 presetName.clear()
             }
         }
-        Button { text: qsTr("Сбросить"); onClicked: panel.controller.resetEqualizer() }
     }
 
     Label {

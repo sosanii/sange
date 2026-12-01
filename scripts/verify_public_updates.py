@@ -16,10 +16,13 @@ assert re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', args.tag)
 root = args.output
 root.mkdir(parents=True, exist_ok=True)
 headers = {'Accept': 'application/vnd.github+json', 'Accept-Encoding': 'identity', 'User-Agent': 'Sange-release-verification'}
-url = f'https://api.github.com/repos/sosanii/sange/releases/latest?verification={int(time.time())}'
+url = f'https://api.github.com/repositories/1401217473/releases/latest?verification={int(time.time())}'
 with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
     metadata = json.load(response)
 assert metadata['tag_name'] == args.tag and not metadata['draft'] and not metadata['prerelease']
+release_url = re.fullmatch(r'https://api\.github\.com/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/[1-9][0-9]*', metadata['url'])
+assert release_url
+repository = release_url[1]
 (root / 'public-latest.json').write_text(json.dumps(metadata, indent=2) + '\n')
 suffixes = {'Windows': '-Windows-x64.exe', 'Debian': '-amd64.deb', 'Arch': '-x86_64.pkg.tar.zst',
             'Android': '-Android-universal.apk', 'macOS-arm64': '-macOS-arm64.dmg', 'macOS-x86_64': '-macOS-x86_64.dmg'}
@@ -32,7 +35,9 @@ for platform, suffix in suffixes.items():
     assert 0 < asset['size'] <= 1024**3 and re.fullmatch(r'sha256:[0-9a-f]{64}', asset['digest'])
     address = urllib.parse.urlsplit(asset['browser_download_url'])
     assert address.scheme == 'https' and address.netloc == 'github.com'
-    assert any(address.path.startswith('/' + owner + '/sange/releases/download/' + args.tag + '/') for owner in ('sosanii', 'sykia'))
+    assert not address.query and not address.fragment
+    assert address.path == f'/{repository}/releases/download/{args.tag}/{asset["name"]}'
+    assert asset['state'] == 'uploaded'
     selected.append((platform, asset))
 
 def verify(entry):
@@ -43,7 +48,7 @@ def verify(entry):
             with urllib.request.urlopen(request, timeout=60) as response:
                 final = urllib.parse.urlsplit(response.url)
                 assert response.status == 200 and final.scheme == 'https'
-                assert final.hostname == 'github.com' or final.hostname.endswith('.githubusercontent.com')
+                assert final.netloc in ('github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com')
                 length = response.headers.get('Content-Length')
                 assert length is None or int(length) == asset['size']
                 checksum, size = hashlib.sha256(), 0

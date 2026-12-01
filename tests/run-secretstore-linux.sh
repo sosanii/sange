@@ -18,5 +18,7 @@ dbus-run-session -- bash -eu -c '
     export SCRIP_TEST_PRIVATE_KEYRING=1
     "$1/build/debug/secretstore_tests" saveSessionForRestart
     "$1/build/debug/secretstore_tests" restoreSessionAfterRestart
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QUICK_CONTROLS_STYLE=Basic \
+        "$1/build/debug/scrip_tests" systemStoreRestoresAccountOnStartup
     "$1/build/debug/secretstore_tests" lockedRecordIsNotMissing
 ' bash "$root"

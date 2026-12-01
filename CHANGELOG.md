@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.1 — December 1, 2026
+
+- Expand the equalizer to ten bands with half-decibel steps, built-in and custom presets, and a response graph showing automatic gain compensation.
+- Tune Discovery Wave with recent listening feedback, track cooldowns and artist diversity.
+- Recover stalled SoundCloud streams from the saved position and retry account restoration when the desktop keyring becomes available.
+- Improve Android headset controls during buffering and resume paused background playback through the media service.
+- Discover updates through the stable GitHub repository ID, revalidate cached release metadata, and check Android update package identity, version and signing certificate.
+- Bundle Latin and Cyrillic interface fonts, fix profile disclosure arrows, and improve touch input in mobile search filters.
+- Add regression coverage for update metadata, audio settings, playback recovery and Android media actions.
+
 ## 2.3.0 — November 29, 2026
 
 - Move DSP, FFT, processed audio output, playback checkpoints and Android notification artwork to dedicated workers.

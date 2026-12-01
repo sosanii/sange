@@ -57,6 +57,8 @@ class SoundCloud : public QObject {
     Q_PROPERTY(QVariantMap commentsState READ commentsState NOTIFY commentsChanged)
     Q_PROPERTY(QVariantList spectrum READ spectrum NOTIFY spectrumChanged)
     Q_PROPERTY(QVariantList equalizerGains READ equalizerGains NOTIFY equalizerGainsChanged)
+    Q_PROPERTY(QVariantList equalizerFrequencies READ equalizerFrequencies CONSTANT)
+    Q_PROPERTY(double equalizerHeadroom READ equalizerHeadroom NOTIFY equalizerGainsChanged)
     Q_PROPERTY(QVariantList equalizerResponse READ equalizerResponse NOTIFY equalizerGainsChanged)
     Q_PROPERTY(bool equalizerEnabled READ equalizerEnabled WRITE setEqualizerEnabled NOTIFY soundControlsChanged)
     Q_PROPERTY(bool equalizerAvailable READ equalizerAvailable CONSTANT)
@@ -143,6 +145,8 @@ public:
     QVariantList spectrum() const { return m_spectrum; }
     QVariantList equalizerGains() const;
     QVariantList equalizerResponse() const;
+    QVariantList equalizerFrequencies() const;
+    double equalizerHeadroom() const { return m_equalizerPreview.headroomDb(); }
     bool equalizerEnabled() const { return m_equalizerEnabled; }
     bool equalizerAvailable() const {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
@@ -214,6 +218,7 @@ public:
     Q_INVOKABLE void createPlaylist(const QString &title, bool includeCurrent);
     Q_INVOKABLE void openExternal(const QString &url);
     Q_INVOKABLE void copyText(const QString &text);
+    Q_INVOKABLE void setAutomaticUpdateCheck(bool enabled);
     Q_INVOKABLE void checkForUpdates(bool manual = true);
     Q_INVOKABLE void downloadUpdate();
     Q_INVOKABLE void cancelUpdateDownload();
@@ -290,6 +295,7 @@ private:
     void loadStorage(bool autoConnect);
     QTimer m_storageRetryTimer;
     int m_storageLoadFailures = 0;
+    bool m_storageLoading = false;
     void finishStorageLoad(bool ok, const QJsonObject &connection, const QJsonObject &session, bool autoConnect);
     std::shared_ptr<SoundCloudStorageCompletion> m_storageCompletion;
 #endif
@@ -383,13 +389,22 @@ private:
     bool m_wavePreferenceWaiting = false;
     void refillWave();
     void scheduleWaveRefill();
+    void recordWaveFeedback(bool completed);
+    QSet<QString> waveCooldown(int distance) const;
+    QVariantList rankWaveTracks(const QVariantList &tracks) const;
+    bool appendWaveTracks(const QVariantList &tracks);
+    bool refillWaveFromReserve();
+    QVariantList m_waveFeedback;
+    int m_waveFeedbackGeneration = -1;
     void restoreWaveState(const QVariantMap &snapshot);
     void updateAudioRouting();
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     void processAudio(QMediaPlayer *media, const QAudioBuffer &buffer);
 #endif
     AudioEffects m_playerEffects, m_spareEffects;
-    std::array<double, 5> m_equalizerGains{};
+    void setEqualizerGains(const AudioDsp::Gains &gains);
+    AudioDsp::Gains m_equalizerGains{};
+    AudioDsp m_equalizerPreview;
     bool m_equalizerEnabled = false, m_trackVisualActive = false;
     QString m_equalizerError;
     QVariantList m_spectrum, m_spectrumTarget;
@@ -532,10 +547,12 @@ private:
     bool m_followHistory = false;
     bool m_forceNext = false;
     QVariantList m_queue;
+    void startUpdateInstaller();
     QNetworkReply *m_updateReply = nullptr;
     QSaveFile *m_updateFile = nullptr;
     std::unique_ptr<QCryptographicHash> m_updateHash;
-    QTimer m_updateProgressTimer;
+    QTimer m_updateProgressTimer, m_updateCheckTimer;
+    QDateTime m_updateRetryAfter;
     QJsonObject m_updateAsset;
     QString m_updateDigest, m_updatePath;
     QString m_updateVersion, m_updateReadyVersion, m_updateReadyName;

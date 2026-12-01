@@ -7,16 +7,19 @@ import android.media.*;
 import android.media.session.*;
 import android.os.*;
 import android.util.Log;
+import android.view.KeyEvent;
 
 /** Foreground-служба удерживает Qt-процесс, а не воспроизводит вторую копию аудио. */
 public class PlaybackService extends Service {
     static PlaybackService instance;
+    private static boolean pendingMediaPlay;
     private MediaSession session;
     private PowerManager.WakeLock wakeLock;
     private boolean foreground;
     int foregroundStarts, foregroundStops;
     private static final String CHANNEL = "scrip_playback";
     private static final int NOTIFICATION = 44;
+    private static final String MEDIA_PLAY = "org.scrip.app.MEDIA_PLAY";
     private static final String LIKE = "org.scrip.app.LIKE";
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
@@ -48,8 +51,22 @@ public class PlaybackService extends Service {
         else registerReceiver(noisy, filter);
         session = new MediaSession(this, "Sange");
         session.setSessionActivity(MediaBridge.openApp(this));
+        ComponentName receiver = new ComponentName(this, MediaControlReceiver.class);
+        if (Build.VERSION.SDK_INT >= 31) session.setMediaButtonBroadcastReceiver(receiver);
+        else session.setMediaButtonReceiver(PendingIntent.getBroadcast(this, 21,
+            new Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(receiver), PendingIntent.FLAG_UPDATE_CURRENT));
         session.setCallback(new MediaSession.Callback() {
-            @Override public void onPlay() { MediaBridge.dispatch(PlaybackService.this, 4, 0); }
+            @Override public boolean onMediaButtonEvent(Intent intent) {
+                KeyEvent event = MediaControlReceiver.mediaKey(intent);
+                if (event != null && MediaControlReceiver.isToggleKey(event.getKeyCode()) &&
+                    (MediaBridge.preparing || (MediaBridge.active && (!MediaBridge.playing || MediaBridge.buffering)))) {
+                    // Android's default toggle only treats STATE_PLAYING as active.
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) onPause();
+                    return true;
+                }
+                return super.onMediaButtonEvent(intent);
+            }
+            @Override public void onPlay() { requestMediaPlay(PlaybackService.this); }
             @Override public void onPause() { cancelFocusResume(); MediaBridge.dispatch(PlaybackService.this, 5, 0); }
             @Override public void onStop() { cancelFocusResume(); MediaBridge.dispatch(PlaybackService.this, 6, 0); }
             @Override public void onCustomAction(String action, Bundle extras) {
@@ -86,7 +103,27 @@ public class PlaybackService extends Service {
                     publish();
                 }
     }
+    static void requestMediaPlay(Context context) {
+        if (!MediaBridge.ready || !MediaBridge.hasTrack || pendingMediaPlay) return;
+        if (instance != null && instance.foreground) {
+            MediaBridge.dispatch(context, 4, 0);
+            return;
+        }
+        // Start from the media-button callback, while Android's background-start exemption applies.
+        pendingMediaPlay = true;
+        MediaBridge.prepareStartedAt = SystemClock.elapsedRealtime();
+        try {
+            context.startForegroundService(new Intent(context, PlaybackService.class).setAction(MEDIA_PLAY));
+        } catch (IllegalStateException | SecurityException error) {
+            pendingMediaPlay = false;
+            Log.w("SCripMedia", "Unable to resume from a media control", error);
+        }
+    }
+    static void cancelPendingMediaPlay() { pendingMediaPlay = false; }
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        boolean mediaPlay = intent != null && MEDIA_PLAY.equals(intent.getAction()) && pendingMediaPlay;
+        if (mediaPlay) cancelPendingMediaPlay();
         if (!MediaBridge.ready) { stopSelf(); return START_NOT_STICKY; }
         // Даже если загрузка успела завершиться ошибкой до onStartCommand,
         // сначала выполняем обязательство startForegroundService перед Android.
@@ -97,7 +134,10 @@ public class PlaybackService extends Service {
         enterForeground(pending);
         if (MediaBridge.prepareStartedAt > 0)
             Log.i("SCripStartup", "android_foreground_ms=" + (SystemClock.elapsedRealtime() - MediaBridge.prepareStartedAt));
-        publish(); return START_NOT_STICKY;
+        if (mediaPlay && MediaBridge.hasTrack)
+            MediaBridge.dispatch(this, 4, 0);
+        else publish();
+        return START_NOT_STICKY;
     }
     void publish() {
         String key = metadataKey();

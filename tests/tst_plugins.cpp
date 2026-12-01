@@ -39,7 +39,7 @@ public:
     Q_INVOKABLE QString displayArtist(const QVariantMap &track) const { return TrackMetadata::displayArtist(track); }
     Q_INVOKABLE bool hasSeparateArtist(const QVariantMap &track) const { return TrackMetadata::hasSeparateArtist(track); }
     QVariantList home() const { return state().value("home").toList(); }
-    QVariantList playlistTracks() const { return state().value("playlistTracks").toList(); }
+    QVariantList playlistTracks() const { return previewRows.isEmpty() ? state().value("playlistTracks").toList() : previewRows; }
     QVariantList queue() const { return {}; }
     QVariantMap currentSnapshot{{"urn", "soundcloud:tracks:1"}, {"title", "Тест"}};
     int repeatMode = 0;
@@ -59,6 +59,7 @@ public:
     Q_INVOKABLE void resumePlayback() {}
     Q_INVOKABLE void copyText(const QString &) {}
     QVariantList catalogue;
+    QVariantList previewRows;
     bool catalogueBusy = false;
     QVariantMap profileSnapshot;
     QVariantMap state() const {
@@ -1052,6 +1053,14 @@ Item {
         // Exercise the actual Android menu, including touches starting on a button.
         window->resize(412, 860);
         auto *touchDevice = QTest::createTouchDevice();
+        const auto swipeUp = [&](const QPoint &start) {
+            QTest::touchEvent(window, touchDevice).press(0, start, window);
+            for (int dy : {20, 45, 80, 120}) {
+                QTest::touchEvent(window, touchDevice).move(0, start - QPoint(0, dy), window);
+                QTest::qWait(20);
+            }
+            QTest::touchEvent(window, touchDevice).release(0, start - QPoint(0, 120), window);
+        };
         // A mini-player swipe must reveal the surface while the finger is held,
         // including reversal, rather than triggering an opening animation.
         auto *dock = object->findChild<QQuickItem *>("playbackDock"); QVERIFY(dock);
@@ -1216,18 +1225,18 @@ Item {
         QQmlExpression publicProfile(QQmlEngine::contextForObject(object.data()), object.data(),
             "app.openProfile({urn: 'soundcloud:users:public', username: 'North Records'}); app.profileTab = 2; app.refresh()");
         publicProfile.evaluate(); QVERIFY2(!publicProfile.hasError(), qPrintable(publicProfile.error().toString()));
+        std::function<QQuickItem *(QQuickItem *, const QString &)> findItem = [&](QQuickItem *item, const QString &name) -> QQuickItem * {
+            if (item->objectName() == name) return item;
+            for (auto *child : item->childItems()) if (auto *found = findItem(child, name)) return found;
+            return nullptr;
+        };
         for (const auto size : {QSize(320,640), QSize(412,860)}) {
             window->resize(size); QTest::qWait(100);
             auto *navigation = window->findChild<QQuickItem *>("profileNavigation"); QVERIFY(navigation);
             QVERIFY(navigation->isVisible()); QVERIFY(navigation->width() <= size.width() - 36);
-            std::function<QQuickItem *(QQuickItem *, const QString &)> findTab = [&](QQuickItem *item, const QString &name) -> QQuickItem * {
-                if (item->objectName() == name) return item;
-                for (auto *child : item->childItems()) if (auto *found = findTab(child, name)) return found;
-                return nullptr;
-            };
             qreal previousRight = 0;
             for (int i = 0; i < 4; ++i) {
-                auto *tab = findTab(navigation, QString("profileSection%1").arg(i)); QVERIFY(tab);
+                auto *tab = findItem(navigation, QString("profileSection%1").arg(i)); QVERIFY(tab);
                 QVERIFY(tab->x() >= previousRight - 1); previousRight = tab->x() + tab->width();
                 QCOMPARE(tab->height(), 44.0);
                 QVERIFY(tab->width() >= 35);
@@ -1246,7 +1255,7 @@ Item {
             QVERIFY(tabViewport->property("contentX").toReal() <= qMax(0.0, tabViewport->property("contentWidth").toReal() - tabViewport->width()) + 1);
             QCOMPARE(sc.lastSection, "userLikes"); QCOMPARE(sc.lastUser, "soundcloud:users:public");
             QVERIFY(window->grabWindow().save(QString("public-profile-android-%1.png").arg(size.width())));
-            auto *likes = findTab(navigation, "profileSection2"); QVERIFY(likes);
+            auto *likes = findItem(navigation, "profileSection2"); QVERIFY(likes);
             QVERIFY(QMetaObject::invokeMethod(likes, "clicked")); QTest::qWait(100);
             QVERIFY(window->grabWindow().save(QString("public-profile-android-menu-%1.png").arg(size.width())));
             auto *menu = navigation->findChild<QObject *>("profileLikesMenu"); QVERIFY(menu);
@@ -1259,6 +1268,17 @@ Item {
         }
         QQmlExpression publicReposts(QQmlEngine::contextForObject(object.data()), object.data(), "app.profileTab = 3; app.repostLibrary = 'repostedPlaylists'; app.refresh()");
         publicReposts.evaluate(); QCOMPARE(sc.lastSection, "userRepostedPlaylists");
+        window->resize(320, 640);
+        object->setProperty("profileTab", 1);
+        sc.catalogue = rows;
+        emit sc.catalogChanged();
+        QTRY_COMPARE(catalogue->property("count").toInt(), 30);
+        QTRY_COMPARE(scrollOffset(), 0);
+        QTRY_VERIFY(catalogue->mapToScene(QPointF(0, catalogue->height())).y()
+                   <= dock->mapToScene(QPointF()).y() + 1);
+        swipeUp(catalogue->mapToScene(QPointF(60, catalogue->height() - 12)).toPoint());
+        QTRY_VERIFY(scrollOffset() > 0);
+        QVERIFY(!player->property("visible").toBool());
         QQmlExpression showFilters(QQmlEngine::contextForObject(object.data()), object.data(), "app.page = 2; trackFilters.expanded = true; trackFilters");
         auto *filters = qobject_cast<QQuickItem *>(showFilters.evaluate().value<QObject *>());
         QVERIFY2(filters, qPrintable(showFilters.error().toString()));
@@ -1272,6 +1292,14 @@ Item {
             auto *flick = viewport->parentItem();
             QVERIFY(flick);
             QVERIFY(flick->height() <= window->height() * 0.42 + 1);
+            if (size.width() == 320) {
+                auto *duration = findItem(filters, "durationFrom");
+                QVERIFY(duration);
+                QTRY_VERIFY(flick->property("contentHeight").toReal() > flick->height());
+                swipeUp(duration->mapToScene(QPointF(duration->width() / 2, duration->height() / 2)).toPoint());
+                QTRY_VERIFY(flick->property("contentY").toReal() > 0);
+                QVERIFY(!duration->hasActiveFocus());
+            }
             QVERIFY(window->grabWindow().save(QString("android-search-%1.png").arg(size.width())));
         }
         QQmlExpression openRepeatPlayer(QQmlEngine::contextForObject(object.data()), object.data(), "player.open()");
@@ -1413,6 +1441,19 @@ Item {
         window->resize(860, 412); QTest::qWait(350);
         QVERIFY(previewList->height() >= 72);
         QVERIFY(window->grabWindow().save("android-playlist-landscape.png"));
+        window->resize(412, 860);
+        sc.previewRows = rows;
+        emit sc.catalogChanged();
+        QTRY_COMPARE(previewList->property("count").toInt(), 30);
+        QTest::qWait(350);
+        QVERIFY(!dock->isEnabled());
+        const qreal previewOffset = previewList->property("contentY").toReal();
+        const auto trackListStart = previewList->mapToScene(QPointF(90, previewList->height() - 12)).toPoint();
+        QVERIFY(QRect(QPoint(), window->size()).contains(trackListStart));
+        swipeUp(trackListStart);
+        QTRY_VERIFY(previewList->property("contentY").toReal() > previewOffset);
+        QVERIFY(previewPopup->property("opened").toBool());
+        QVERIFY(!player->property("visible").toBool());
         QQmlExpression dismissPreview(QQmlEngine::contextForObject(object.data()), object.data(), "playlistView.close()");
         dismissPreview.evaluate();
         QVERIFY(!dismissPreview.hasError());

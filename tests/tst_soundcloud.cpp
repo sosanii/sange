@@ -72,6 +72,14 @@ static QString updateFixtureName(const QString &version) {
 #endif
 }
 
+static QByteArray updateMetadata(const QString &version, const QJsonArray &assets,
+                                 const QString &repository = "sykia/sange") {
+    return QJsonDocument(QJsonObject{
+        {"url", "https://api.github.com/repos/" + repository + "/releases/1234"},
+        {"tag_name", "v" + version}, {"draft", false}, {"prerelease", false}, {"assets", assets}
+    }).toJson();
+}
+
 // Транспорт подменяется только в тестах. Рабочий клиент использует фиксированные HTTPS-хосты.
 #ifndef Q_MOC_RUN
 struct Response { int status = 200; QByteArray body; int delay = 0; QNetworkReply::NetworkError error = QNetworkReply::NoError; int chunkSize = 0; qint64 contentLength = -2; bool lateSignals = false; bool redirectBeforeBody = false; QUrl redirect; QList<QPair<QByteArray, QByteArray>> headers; bool held = false; };
@@ -360,36 +368,71 @@ private slots:
         QVERIFY(sc.m_playGeneration > generation);
         QCOMPARE(sc.m_streamCandidateIndex, 2); // Invalid alternate exhausts candidates.
         QVERIFY(sc.m_playbackRecovering);
-        QCOMPARE(sc.m_restorePosition, 42000);
+        QCOMPARE(sc.m_recoveryPosition, 42000);
         const auto activeGeneration = sc.m_playGeneration;
         sc.resolveStream(QUrl("https://api.soundcloud.com/a"), generation);
         QCOMPARE(sc.m_playGeneration, activeGeneration);
         QVERIFY(net.requests.isEmpty());
     }
-    void stalledRetrySkipsWithoutConnectivityProbe() {
+    void stalledRetryChecksConnectivityBeforeSkipping() {
         Network net; SoundCloud sc(nullptr, &net, secrets); sc.set("configured", false); sc.setPreloadEnabled(false);
         const QVariantMap a{{"urn", "soundcloud:tracks:1"}}, b{{"urn", "soundcloud:tracks:2"}, {"access", "blocked"}};
         sc.m_queue = {a,b}; sc.m_queueIndex = 0; sc.resetQueueOrder();
         sc.set("current", a); sc.set("repeatMode", 1); sc.set("playbackActive", true);
-        sc.m_playbackRetries = 1;
+        sc.m_playbackRetries = 2;
         for (int i = 0; i < 10; ++i) QMetaObject::invokeMethod(&sc.m_playbackWatchdog, "timeout", Qt::DirectConnection);
-        QCOMPARE(sc.m_queueIndex, 1);
+        QCOMPARE(sc.m_queueIndex, 0);
+        QVERIFY(sc.m_playbackRecovering);
+        sc.m_playbackRecoveryTimer.stop();
+        net.responses = {{401, "{}"}};
+        sc.checkPlaybackConnection();
+        QTRY_COMPARE(sc.m_queueIndex, 1);
         QVERIFY(sc.m_failedPlaybackTracks.contains("soundcloud:tracks:1"));
         QVERIFY(!sc.m_playbackRecoveryTimer.isActive());
     }
-    void recoveryProbeCannotWaitForeverOffline() {
+    void playbackRecoveryKeepsTrackAndPositionAcrossAnOutage_data() {
+        QTest::addColumn<bool>("connectionReturns");
+        QTest::newRow("network-returns") << true;
+        QTest::newRow("attempts-exhausted-and-manual-resume") << false;
+    }
+    void playbackRecoveryKeepsTrackAndPositionAcrossAnOutage() {
+        QFETCH(bool, connectionReturns);
         Network net; SoundCloud sc(nullptr, &net, secrets); sc.set("configured", false); sc.setPreloadEnabled(false);
-        const QVariantMap a{{"urn", "soundcloud:tracks:1"}}, b{{"urn", "soundcloud:tracks:2"}, {"access", "blocked"}};
+        const QVariantMap a{{"urn", "soundcloud:tracks:1"}, {"duration", 90000}};
+        const QVariantMap b{{"urn", "soundcloud:tracks:2"}, {"access", "blocked"}};
         sc.m_queue = {a,b}; sc.m_queueIndex = 0; sc.resetQueueOrder();
-        sc.set("current", a); sc.set("playbackActive", true);
+        sc.set("current", a); sc.set("position", 42000); sc.set("duration", 90000);
+        sc.set("playbackActive", true);
         sc.recoverPlayback(); sc.m_playbackRecoveryTimer.stop();
-        for (int i = 0; i < 2; ++i) {
+        QCOMPARE(sc.state()["position"].toLongLong(), 42000);
+        sc.seek(47000);
+
+        const int failedProbes = connectionReturns ? 3 : 6;
+        for (int i = 0; i < failedProbes; ++i) {
             net.responses = {{0, "", 0, QNetworkReply::HostNotFoundError}};
             sc.checkPlaybackConnection();
-            if (i == 0) { QTRY_VERIFY(sc.m_playbackRecoveryTimer.isActive()); sc.m_playbackRecoveryTimer.stop(); }
+            if (connectionReturns || i + 1 < failedProbes) {
+                QTRY_VERIFY(sc.m_playbackRecoveryTimer.isActive());
+                sc.m_playbackRecoveryTimer.stop();
+            } else {
+                QTRY_VERIFY(!sc.m_playbackRecovering);
+            }
+            QCOMPARE(sc.m_queueIndex, 0);
+            QCOMPARE(sc.state()["current"].toMap(), a);
+            QCOMPARE(sc.state()["position"].toLongLong(), 47000);
         }
-        QTRY_COMPARE(sc.m_queueIndex, 1);
-        QVERIFY(!sc.m_playbackRecovering);
+        if (connectionReturns) {
+            net.responses = {{401, "{}"}};
+            sc.checkPlaybackConnection();
+            QTRY_COMPARE(sc.m_startupInitialPosition, 47000);
+        } else {
+            QVERIFY(!sc.state()["playbackActive"].toBool());
+            QVERIFY(!sc.state()["buffering"].toBool());
+            sc.resumePlayback();
+            QCOMPARE(sc.m_startupInitialPosition, 47000);
+        }
+        QCOMPARE(sc.state()["current"].toMap(), a);
+        QCOMPARE(sc.m_queueIndex, 0);
     }
     void exhaustedPlaybackSkipsDespiteRepeatOneAndStopsOnCycle() {
         Network net; SoundCloud sc(nullptr, &net, secrets); sc.set("configured", false); sc.setPreloadEnabled(false);
@@ -1109,18 +1152,24 @@ private slots:
     }
     void sleepTimerAndEqualizerPreset() {
         QSettings settings;
-        settings.remove("player/equalizerPresets");
+        settings.setValue("player/equalizerPresets", QVariantList{
+            QVariantMap{{"label", "Legacy"}, {"gains", QVariantList{4, 3, 2, 1, -1}}}
+        });
         Network net;
         SoundCloud sc(nullptr, &net, secrets);
         const auto savedGains = sc.equalizerGains();
+        sc.setEqualizerGain(9, 8);
+        sc.applyEqualizerPreset(7);
+        QCOMPARE(sc.equalizerGains(), (QVariantList{4.0, 3.0, 2.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0}));
         sc.applyEqualizerPreset(1);
         sc.saveEqualizerPreset("Warm");
         sc.resetEqualizer();
-        sc.applyEqualizerPreset(7);
+        sc.applyEqualizerPreset(8);
         QCOMPARE(sc.equalizerGains().first().toDouble(), 6.0);
+        QCOMPARE(sc.equalizerGains()[5].toDouble(), 4.0);
         Network restartedNet;
         SoundCloud restarted(nullptr, &restartedNet, secrets);
-        QCOMPARE(restarted.state()["equalizerPresets"].toList().size(), 1);
+        QCOMPARE(restarted.state()["equalizerPresets"].toList().size(), 2);
         QCOMPARE(restarted.equalizerGains(), sc.equalizerGains());
         sc.startSleepTimer(15, true);
         QCOMPARE(sc.state()["sleepRemaining"].toInt(), 900);
@@ -1132,7 +1181,7 @@ private slots:
         QCOMPARE(sc.state()["sleepRemaining"].toInt(), -1);
         QVERIFY(!sc.m_sleepTimer.isActive());
         QCOMPARE(sc.player().audioOutput()->volume(), float(sc.volumeLevel()));
-        for (int band = 0; band < 5; ++band)
+        for (int band = 0; band < savedGains.size(); ++band)
             sc.setEqualizerGain(band, savedGains[band].toDouble());
         settings.remove("player/equalizerPresets");
     }
@@ -1391,6 +1440,75 @@ private slots:
         QVERIFY(!file.exists());
     }
 #ifdef Q_OS_LINUX
+    void savedAccountRecoversAfterEmptyStartupRead() {
+        qunsetenv("SCRIP_AUTH_MODE");
+        Network net;
+        SoundCloud sc(nullptr, &net, secrets);
+        QCoreApplication::processEvents();
+        const QJsonObject session{{"client_id", sc.m_clientId},
+            {"access_token", "saved-access"}, {"refresh_token", "saved-refresh"},
+            {"expires_at", QDateTime::currentSecsSinceEpoch() + 3600}, {"user_session", true}};
+        QVERIFY(AuthStorage(secrets).save("session", session));
+        sc.m_storageRetryTimer.setInterval(100);
+        // A starting Secret Service can initially expose no saved items without
+        // returning an error. The account becomes visible on the next read.
+        sc.finishStorageLoad(true, {}, {}, true);
+        QVERIFY(!sc.signedIn());
+        QVERIFY(sc.state()["error"].toString().isEmpty());
+        QVERIFY(sc.m_storageRetryTimer.isActive());
+        net.responses = {{200, "{\"id\":1}"}, {200, "{\"collection\":[]}"}};
+        QTRY_VERIFY(sc.signedIn());
+        QCOMPARE(sc.m_refresh, QString("saved-refresh"));
+        QVERIFY(!sc.m_storageRetryTimer.isActive());
+    }
+    void savedAccountRecoversOnActivationAfterRetryWindow() {
+        qunsetenv("SCRIP_AUTH_MODE");
+        Network net;
+        SoundCloud sc(nullptr, &net, secrets);
+        QCoreApplication::processEvents();
+        for (int attempt = 0; attempt < 15; ++attempt)
+            sc.finishStorageLoad(true, {}, {}, true);
+        QVERIFY(!sc.signedIn());
+        QVERIFY(!sc.m_storageRetryTimer.isActive());
+        const QJsonObject session{{"client_id", sc.m_clientId},
+            {"access_token", "saved-access"}, {"refresh_token", "saved-refresh"},
+            {"expires_at", QDateTime::currentSecsSinceEpoch() + 3600}, {"user_session", true}};
+        QVERIFY(AuthStorage(secrets).save("session", session));
+        // Exercise the production activation hook using a disposable store.
+        sc.m_systemStore = true;
+        net.responses = {{200, "{\"id\":1}"}, {200, "{\"collection\":[]}"}};
+        auto *gui = qobject_cast<QGuiApplication *>(qApp);
+        QVERIFY(gui);
+        gui->applicationStateChanged(Qt::ApplicationActive);
+        QVERIFY(sc.m_storageLoading);
+        gui->applicationStateChanged(Qt::ApplicationActive);
+        QTRY_VERIFY(sc.signedIn());
+        QVERIFY(!sc.m_storageLoading);
+        QCOMPARE(sc.m_refresh, QString("saved-refresh"));
+    }
+    void systemStoreRestoresAccountOnStartup() {
+        if (!qEnvironmentVariableIsSet("SCRIP_TEST_PRIVATE_KEYRING"))
+            QSKIP("Requires the disposable Secret Service test runner");
+        qunsetenv("SCRIP_AUTH_MODE");
+        const QJsonObject session{{"client_id", "Tg84lXkGKCC4ALkAzLAwO4q3J0d85NKe"},
+            {"access_token", "saved-access"}, {"refresh_token", "saved-refresh"},
+            {"expires_at", QDateTime::currentSecsSinceEpoch() + 3600}, {"user_session", true}};
+        AuthStorage storage(systemSecretStore());
+        QVERIFY(storage.save("session", session));
+        Network net;
+        net.responses = {{200, "{\"id\":1}"}, {200, "{\"collection\":[]}"}};
+        SoundCloud sc;
+        // Exercise production startup with its real background keyring reader.
+        // Replace only HTTP and suppress the unrelated release check.
+        sc.m_network = &net;
+        sc.set("updateChecking", true);
+        QTRY_VERIFY(sc.m_storageReady);
+        QTRY_VERIFY(sc.signedIn());
+        QCOMPARE(sc.m_refresh, QString("saved-refresh"));
+        QTRY_VERIFY(!net.requests.isEmpty());
+        QVERIFY(storage.remove("session", {}));
+        QVERIFY(storage.remove("connection", {}));
+    }
     void savedAccountRecoversWhenStorageUnlocks_data() {
         QTest::addColumn<bool>("expired");
         QTest::newRow("valid-token") << false;
@@ -1966,7 +2084,7 @@ private slots:
         QQmlEngine engine; engine.rootContext()->setContextProperty("sc", &sc);
         QStringList warnings;
         connect(&engine, &QQmlEngine::warnings, &engine, [&](const QList<QQmlError> &errors) { for (const auto &error : errors) warnings.append(error.toString()); });
-        QQmlComponent hostComponent(&engine); hostComponent.setData("import QtQuick\nWindow {\n    width: 900; height: 900; visible: false; color: \"#181818\"\n    property color panel: \"#242424\"\n    property color surface: \"#202020\"\n    property color raised: \"#343434\"\n    property color ink: \"#eeeeee\"\n    property color muted: \"#999999\"\n    property color accent: \"#f43756\"\n    property bool dark: true\n    property int motion: 0\n    property real coverRadius: 16\n    property real artworkRadius: 12\n    function foreground(color) { return \"white\" }\n    function safeAreaBottom(item) { return 0 }\n    function cover(item) { return \"\" }\n    function time(ms) { return \"0:00\" }\n    function openTrackActions(track) {}\n    function openProfile(user) {}\n    function refreshPage(force) {}\n}", QUrl());
+        QQmlComponent hostComponent(&engine); hostComponent.setData("import QtQuick\nWindow {\n    width: 900; height: 900; visible: false; color: \"#141518\"\n    property color panel: \"#242424\"\n    property color surface: \"#202020\"\n    property color raised: \"#343434\"\n    property color ink: \"#eeeeee\"\n    property color muted: \"#999999\"\n    property color accent: \"#f43756\"\n    property bool dark: true\n    property int motion: 0\n    property real coverRadius: 16\n    property real artworkRadius: 12\n    function foreground(color) { return \"white\" }\n    function safeAreaBottom(item) { return 0 }\n    function cover(item) { return \"\" }\n    function time(ms) { return \"0:00\" }\n    function openTrackActions(track) {}\n    function openProfile(user) {}\n    function refreshPage(force) {}\n}", QUrl());
         std::unique_ptr<QObject> host(hostComponent.create()); QVERIFY2(host, qPrintable(hostComponent.errorString()));
         auto *window = qobject_cast<QQuickWindow *>(host.get()); QVERIFY(window); host->setProperty("motion", 180); window->resize(viewportWidth, mobile ? (viewportWidth == 320 ? 680 : 800) : 940);
         if (!dark) {
@@ -3566,15 +3684,55 @@ private slots:
             QVERIFY(sc.state()["error"].toString().isEmpty());
         }
     }
+    void updateDiscoveryUsesRepositoryIdConditionalCacheAndRateLimit() {
+        Network net; net.responses = {guest()};
+        SoundCloud sc(nullptr, &net, secrets);
+        QTRY_VERIFY(sc.state()["connected"].toBool());
+        const auto previous = QCoreApplication::applicationVersion();
+        const auto restore = qScopeGuard([previous] {
+            QCoreApplication::setApplicationVersion(previous);
+            QSettings().remove("updates");
+        });
+        QSettings().remove("updates");
+        QCoreApplication::setApplicationVersion("1.0.0");
+        const QString name = updateFixtureName("999.0.0");
+        const QString repo = "transferred-owner/new-name";
+        QJsonObject asset{{"name", name}, {"state", "uploaded"}, {"size", 4},
+            {"digest", "sha256:" + QString(64, '0')},
+            {"browser_download_url", "https://github.com/" + repo + "/releases/download/v999.0.0/" + name}};
+        Response release{200, updateMetadata("999.0.0", QJsonArray{asset}, repo)};
+        release.headers = {{"ETag", "\"stable\""}};
+        net.responses = {release, {304, ""}, {429, "{}"}};
+        const auto before = net.requests.size();
+        sc.checkForUpdates();
+        sc.checkForUpdates();
+        QTRY_VERIFY(!sc.state()["updateChecking"].toBool());
+        QCOMPARE(net.requests.size(), before + 1);
+        QCOMPARE(net.requests.last().url().toString(), QString("https://api.github.com/repositories/1401217473/releases/latest"));
+        QVERIFY(sc.state()["updateAvailable"].toBool());
+
+        sc.checkForUpdates();
+        QTRY_VERIFY(!sc.state()["updateChecking"].toBool());
+        QCOMPARE(net.requests.last().rawHeader("If-None-Match"), QByteArray("\"stable\""));
+        QVERIFY(sc.state()["updateAvailable"].toBool());
+
+        sc.checkForUpdates();
+        QTRY_VERIFY(!sc.state()["updateChecking"].toBool());
+        QCOMPARE(sc.state()["updateErrorCode"].toString(), QString("rate_limited"));
+        const auto limited = net.requests.size();
+        sc.checkForUpdates();
+        QCOMPARE(net.requests.size(), limited);
+    }
+
     void updateCheckDoesNotDownloadOrInstall() {
         Network net; net.responses = {guest()}; SoundCloud sc(nullptr, &net, secrets);
         QTRY_VERIFY(sc.state()["connected"].toBool());
         const auto previousVersion = QCoreApplication::applicationVersion();
         QCoreApplication::setApplicationVersion("1.0.0");
-        const QString name = updateFixtureName("999.0");
-        QJsonObject asset{{"name", name}, {"digest", "sha256:" + QString(64, '0')}, {"size", 4},
-            {"browser_download_url", "https://github.com/sosanii/sange/releases/download/v999.0/" + name}};
-        net.responses = {{200, QJsonDocument(QJsonObject{{"tag_name", "v999.0"}, {"assets", QJsonArray{asset}}}).toJson()}};
+        const QString name = updateFixtureName("999.0.0");
+        QJsonObject asset{{"name", name}, {"state", "uploaded"}, {"digest", "sha256:" + QString(64, '0')}, {"size", 4},
+            {"browser_download_url", "https://github.com/sosanii/sange/releases/download/v999.0.0/" + name}};
+        net.responses = {{200, updateMetadata("999.0.0", QJsonArray{asset}, "sosanii/sange")}};
         const auto before = net.requests.size(); sc.checkForUpdates(true);
         QTRY_VERIFY(!sc.state()["updateChecking"].toBool());
         QCOMPARE(net.requests.size(), before + 1);
@@ -3587,10 +3745,10 @@ private slots:
         Network net; net.responses = {guest()}; SoundCloud sc(nullptr, &net, secrets);
         QTRY_VERIFY(sc.state()["connected"].toBool());
         const auto previousVersion = QCoreApplication::applicationVersion(); QCoreApplication::setApplicationVersion("1.0.0");
-        const QString name = updateFixtureName("999.0");
-        QJsonObject asset{{"name", name}, {"digest", "sha256:" + QString(64, '0')}, {"size", 4},
-            {"browser_download_url", "https://github.com/sykia/sange/releases/download/v999.0/" + name}};
-        net.responses = {{200, QJsonDocument(QJsonObject{{"tag_name", "v999.0"}, {"assets", QJsonArray{asset}}}).toJson()}};
+        const QString name = updateFixtureName("999.0.0");
+        QJsonObject asset{{"name", name}, {"state", "uploaded"}, {"digest", "sha256:" + QString(64, '0')}, {"size", 4},
+            {"browser_download_url", "https://github.com/sykia/sange/releases/download/v999.0.0/" + name}};
+        net.responses = {{200, updateMetadata("999.0.0", QJsonArray{asset})}};
         sc.checkForUpdates(); QTRY_VERIFY(!sc.state()["updateChecking"].toBool());
         net.responses = {{200, "abcd"}}; sc.downloadUpdate();
         QTRY_VERIFY(!sc.state()["updateDownloading"].toBool());
@@ -3602,11 +3760,11 @@ private slots:
         Network net; net.responses = {guest()}; SoundCloud sc(nullptr, &net, secrets);
         QTRY_VERIFY(sc.state()["connected"].toBool());
         const auto previousVersion = QCoreApplication::applicationVersion(); QCoreApplication::setApplicationVersion("1.0.0");
-        const QString name = updateFixtureName("999.0");
+        const QString name = updateFixtureName("999.0.0");
         const QByteArray payload("abcd");
-        QJsonObject asset{{"name", name}, {"digest", "sha256:" + QString::fromLatin1(QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex())}, {"size", 4},
-            {"browser_download_url", "https://github.com/sykia/sange/releases/download/v999.0/" + name}};
-        net.responses = {{200, QJsonDocument(QJsonObject{{"tag_name", "v999.0"}, {"assets", QJsonArray{asset}}}).toJson()}};
+        QJsonObject asset{{"name", name}, {"state", "uploaded"}, {"digest", "sha256:" + QString::fromLatin1(QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex())}, {"size", 4},
+            {"browser_download_url", "https://github.com/sykia/sange/releases/download/v999.0.0/" + name}};
+        net.responses = {{200, updateMetadata("999.0.0", QJsonArray{asset})}};
         sc.checkForUpdates(); QTRY_VERIFY(!sc.state()["updateChecking"].toBool());
         net.responses = {{200, payload, 1000}}; sc.downloadUpdate();
         QVERIFY(sc.state()["updateDownloading"].toBool());
@@ -3620,36 +3778,36 @@ private slots:
         Network net; net.responses = {guest()}; SoundCloud sc(nullptr, &net, secrets);
         QTRY_VERIFY(sc.state()["connected"].toBool());
         const auto previousVersion = QCoreApplication::applicationVersion(); QCoreApplication::setApplicationVersion("1.0.0");
-        const QString name = updateFixtureName("999.0");
+        const QString name = updateFixtureName("999.0.0");
         const QByteArray payload("abcd");
         const auto digest = "sha256:" + QString::fromLatin1(QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex());
-        QJsonObject asset{{"name", name}, {"digest", digest}, {"size", 4}, {"browser_download_url", "https://github.com/sykia/sange/releases/download/v999.0/" + name}};
-        const QByteArray metadata = QJsonDocument(QJsonObject{{"tag_name", "v999.0"}, {"assets", QJsonArray{asset}}}).toJson();
+        QJsonObject asset{{"name", name}, {"state", "uploaded"}, {"digest", digest}, {"size", 4}, {"browser_download_url", "https://github.com/sykia/sange/releases/download/v999.0.0/" + name}};
+        const QByteArray metadata = updateMetadata("999.0.0", QJsonArray{asset});
         net.responses = {{200, metadata}}; sc.checkForUpdates(); QTRY_VERIFY(!sc.state()["updateChecking"].toBool());
         net.responses = {{200, payload}}; sc.downloadUpdate(); QTRY_VERIFY(sc.state()["updateReady"].toBool());
         net.responses = {{200, metadata}}; sc.checkForUpdates(); QTRY_VERIFY(!sc.state()["updateChecking"].toBool());
         QVERIFY(sc.state()["updateReady"].toBool());
         const QString verifiedPath = sc.m_updatePath;
-        net.responses = {{200, QJsonDocument(QJsonObject{{"tag_name", "v999.0"}, {"assets", QJsonArray{}}}).toJson()}};
+        net.responses = {{200, updateMetadata("999.0.0", QJsonArray{})}};
         sc.checkForUpdates(); QTRY_VERIFY(!sc.state()["updateChecking"].toBool());
         QVERIFY(!sc.state()["updateAvailable"].toBool()); QVERIFY(!sc.state()["updateReady"].toBool());
         QVERIFY(sc.state()["updateError"].toString().isEmpty());
         QCOMPARE(sc.state()["updateResult"].toString(), QString("Обновление для этой системы пока недоступно"));
         QVERIFY(QFileInfo::exists(verifiedPath));
-        const QString nextName = updateFixtureName("1000.0");
-        const QJsonObject nextAsset{{"name", nextName}, {"digest", "sha256:" + QString(64, '1')}, {"size", 4}, {"browser_download_url", "https://github.com/sykia/sange/releases/download/v1000.0/" + nextName}};
-        net.responses = {{200, QJsonDocument(QJsonObject{{"tag_name", "v1000.0"}, {"assets", QJsonArray{nextAsset}}}).toJson()}};
+        const QString nextName = updateFixtureName("1000.0.0");
+        const QJsonObject nextAsset{{"name", nextName}, {"state", "uploaded"}, {"digest", "sha256:" + QString(64, '1')}, {"size", 4}, {"browser_download_url", "https://github.com/sykia/sange/releases/download/v1000.0.0/" + nextName}};
+        net.responses = {{200, updateMetadata("1000.0.0", QJsonArray{nextAsset})}};
         sc.checkForUpdates(); QTRY_VERIFY(!sc.state()["updateChecking"].toBool());
         QVERIFY(!sc.state()["updateReady"].toBool()); QVERIFY(sc.state()["updateAvailable"].toBool());
         QCoreApplication::setApplicationVersion(previousVersion);
     }
     void updateDownloadStreamsChunksAndChecksLengthAndOversizedBody() {
         const auto previousVersion = QCoreApplication::applicationVersion(); QCoreApplication::setApplicationVersion("1.0.0");
-        const QString name = updateFixtureName("999.0");
+        const QString name = updateFixtureName("999.0.0");
         const QByteArray payload("multi-block-payload");
         const auto digest = "sha256:" + QString::fromLatin1(QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex());
-        const QJsonObject asset{{"name", name}, {"digest", digest}, {"size", payload.size()}, {"browser_download_url", "https://github.com/sykia/sange/releases/download/v999.0/" + name}};
-        const QByteArray metadata = QJsonDocument(QJsonObject{{"tag_name", "v999.0"}, {"assets", QJsonArray{asset}}}).toJson();
+        const QJsonObject asset{{"name", name}, {"state", "uploaded"}, {"digest", digest}, {"size", payload.size()}, {"browser_download_url", "https://github.com/sykia/sange/releases/download/v999.0.0/" + name}};
+        const QByteArray metadata = updateMetadata("999.0.0", QJsonArray{asset});
         Network net; net.responses = {guest()}; SoundCloud sc(nullptr, &net, secrets); QTRY_VERIFY(sc.state()["connected"].toBool());
         net.responses = {{200, metadata}}; sc.checkForUpdates(); QTRY_VERIFY(!sc.state()["updateChecking"].toBool());
         net.responses = {{200, payload, 0, QNetworkReply::NoError, 3, payload.size(), true}}; sc.downloadUpdate(); QTRY_VERIFY(sc.state()["updateReady"].toBool());
@@ -3682,11 +3840,11 @@ private slots:
     }
     void updateDownloadRejectsHttpFailuresAndPartialBodies() {
         const auto previousVersion = QCoreApplication::applicationVersion(); QCoreApplication::setApplicationVersion("1.0.0");
-        const QString name = updateFixtureName("999.0");
+        const QString name = updateFixtureName("999.0.0");
         const QByteArray payload("abcd");
         const auto digest = "sha256:" + QString::fromLatin1(QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex());
-        QJsonObject asset{{"name", name}, {"digest", digest}, {"size", 4}, {"browser_download_url", "https://github.com/sykia/sange/releases/download/v999.0/" + name}};
-        const QByteArray metadata = QJsonDocument(QJsonObject{{"tag_name", "v999.0"}, {"assets", QJsonArray{asset}}}).toJson();
+        QJsonObject asset{{"name", name}, {"state", "uploaded"}, {"digest", digest}, {"size", 4}, {"browser_download_url", "https://github.com/sykia/sange/releases/download/v999.0.0/" + name}};
+        const QByteArray metadata = updateMetadata("999.0.0", QJsonArray{asset});
         for (const auto &response : QList<Response>{{403, "denied"}, {404, "missing"}, {500, "server error"}, {200, "abc"}, {200, "", 0, QNetworkReply::TimeoutError}}) {
             Network net; net.responses = {guest()}; SoundCloud sc(nullptr, &net, secrets);
             QTRY_VERIFY(sc.state()["connected"].toBool()); net.responses = {{200, metadata}};
@@ -3704,7 +3862,7 @@ private slots:
         sc.m_updatePath = path; sc.m_updateExpectedSize = 3; sc.m_updateDigest = "sha256:" + QString(64, '0');
         sc.m_updateVersion = "2.0"; sc.m_updateReadyVersion = "2.0"; sc.m_updateReadyName = "corrupt.bin"; sc.m_updateReadyDigest = sc.m_updateDigest;
         sc.m_updateAsset = QJsonObject{{"name", "corrupt.bin"}}; sc.m_state["latestVersion"] = "2.0"; sc.m_state["updateReady"] = true;
-        sc.installUpdate(); QVERIFY(!sc.state()["updateReady"].toBool()); QVERIFY(sc.state()["updateError"].toString().contains("Контрольная сумма"));
+        sc.installUpdate(); QTRY_VERIFY(!sc.state()["updateReady"].toBool()); QCOMPARE(sc.state()["updateErrorCode"].toString(), QString("install_integrity"));
         sc.m_state["updateReady"] = true; sc.m_state["updateInstalling"] = true; sc.installUpdate();
         QVERIFY(sc.state()["updateInstalling"].toBool());
     }
@@ -3747,7 +3905,7 @@ private slots:
         run("package.deb", 126); QCOMPARE(sc.state()["updateResult"].toString(), QString("Установка отменена пользователем."));
         run("package.deb", 1); QVERIFY(!sc.state()["updateError"].toString().isEmpty());
         QVERIFY(prepare("package.txt")); QFile::remove(capture); sc.installUpdate();
-        QVERIFY(!sc.state()["updateReady"].toBool()); QVERIFY(!QFileInfo::exists(capture));
+        QTRY_VERIFY(!sc.state()["updateReady"].toBool()); QVERIFY(!QFileInfo::exists(capture));
         if (hadPath) qputenv("PATH", oldPath); else qunsetenv("PATH");
         qunsetenv("CAPTURE_ARGS"); qunsetenv("CAPTURE_EXIT");
     }
@@ -3927,6 +4085,33 @@ private slots:
         QTest::qWait(150);
         QCOMPARE(retry.state()["lines"].toList().size(), 2);
     }
+    void equalizerCompensatesOverlapsAndSmoothsRetargeting() {
+        AudioDsp preview;
+        AudioDsp::Gains boosted{};
+        boosted[0] = boosted[6] = 12; // 60 and 125 Hz overlap.
+        preview.configure(48000, 0, boosted);
+        QVERIFY(preview.headroomDb() < -12.1);
+        for (const auto &point : preview.response())
+            QVERIFY(point.toDouble() <= 0.01);
+
+        AudioDsp dsp;
+        dsp.configure(48000, 1, {});
+        dsp.configure(48000, 1, boosted);
+        std::vector<float> signal(480, 0.5f);
+        dsp.process(signal.data(), signal.size());
+        QCOMPARE(signal.front(), 0.5f);
+        QVERIFY(qAbs(signal.back() - 0.5f) > 0.01f);
+        const float before = signal.back();
+
+        AudioDsp::Gains cut{};
+        cut[6] = -12;
+        dsp.configure(48000, 1, cut);
+        signal.assign(4800, 0.5f);
+        dsp.process(signal.data(), signal.size());
+        QVERIFY(qAbs(signal.front() - before) < 0.01f);
+        QVERIFY(qAbs(signal.back() - 0.5f) < 0.001f);
+    }
+
     void equalizerFiltersAndSpectrum() {
         auto tone = [](double frequency, bool opposite = false) {
             std::vector<float> samples(48000 * 2);
@@ -3942,7 +4127,7 @@ private slots:
             return std::sqrt(energy / 24000);
         };
         AudioDsp dsp;
-        std::array<double, 5> gains{};
+        AudioDsp::Gains gains{};
         dsp.configure(48000, 2, gains);
         auto unity = tone(1000); const auto original = unity;
         dsp.process(unity.data(), 48000);
@@ -4027,7 +4212,7 @@ private slots:
         sc.m_player.stop();
         QVERIFY(sc.m_playerEffects.processed().isEmpty());
         sc.setTrackVisualActive(false); sc.setEqualizerEnabled(false);
-        for (int i = 0; i < 5; ++i) sc.setEqualizerGain(i, savedGains[i].toDouble());
+        for (int i = 0; i < savedGains.size(); ++i) sc.setEqualizerGain(i, savedGains[i].toDouble());
         sc.setEqualizerEnabled(saved);
     }
     void equalizerRoutingAndSettings() {
@@ -4049,7 +4234,7 @@ private slots:
         QVERIFY(!sc.m_waveAudioTimer.isActive()); QVERIFY(!sc.m_player.audioBufferOutput());
         sc.resetEqualizer();
         for (const auto &gain : sc.equalizerGains()) QCOMPARE(gain.toDouble(), 0.0);
-        for (int i = 0; i < 5; ++i) sc.setEqualizerGain(i, gains[i].toDouble());
+        for (int i = 0; i < gains.size(); ++i) sc.setEqualizerGain(i, gains[i].toDouble());
         sc.setEqualizerEnabled(saved);
     }
 #endif
@@ -4217,9 +4402,9 @@ private slots:
         sc.chooseWavePreference(2);
         QVERIFY(sc.m_wavePreferenceWaiting);
         QTRY_VERIFY(!sc.m_wavePreferenceWaiting);
-        QCOMPARE(sc.m_queueIndex, 21);
+        QCOMPARE(sc.m_queueIndex, 25);
         QCOMPARE(Recommendations::id(sc.state()["current"]), QString("soundcloud:tracks:100"));
-        QCOMPARE(sc.m_queue[22].toMap(), manual);
+        QCOMPARE(sc.m_queue[26].toMap(), manual);
         QCOMPARE(sc.m_queueIds.size(), sc.m_queue.size());
         QSettings().remove("recommendations/soundcloud:users:804");
     }
@@ -4452,7 +4637,7 @@ private slots:
             }
             net.responses = {{200, QJsonDocument(candidates).toJson()}};
             sc.refillWave();
-            QTRY_COMPARE(sc.m_queue.size(), 27);
+            QTRY_COMPARE(sc.m_queue.size(), 15);
             QCOMPARE(net.requests.size(), 1);
             QCOMPARE(sc.m_queueIndex, 0); QCOMPARE(sc.state()["current"].toMap(), seed);
             int familiar = 0;
@@ -4691,16 +4876,15 @@ private slots:
         QCOMPARE(sc.m_queueIndex, 0);
         QVERIFY(!sc.state()["waveError"].toString().isEmpty());
     }
-    void discoveryFollowsPaginationAndNeverForgetsDuplicateHistory() {
+    void discoveryFollowsPaginationAndSuppressesRecentRepeats() {
         Network net; SoundCloud sc(nullptr, &net, secrets);
         sc.set("configured", false);
         sc.m_access = "test-access"; sc.m_expires = QDateTime::currentSecsSinceEpoch() + 3600;
         sc.m_waveMode = "discovery";
         sc.m_waveSeeds = {QVariantMap{{"urn", "soundcloud:tracks:1"}}};
-        for (int i = 1; i <= 3501; ++i) sc.m_waveSeen.insert(QString("soundcloud:tracks:%1").arg(i));
+        sc.m_waveFeedback = {QVariantMap{{"urn", "soundcloud:tracks:42"}}};
         for (int i = 4000; i < 4010; ++i) {
             sc.m_queue.append(QVariantMap{{"urn", QString("soundcloud:tracks:%1").arg(i)}});
-            sc.m_waveSeen.insert(QString("soundcloud:tracks:%1").arg(i));
         }
         sc.m_queueIndex = 0;
         net.responses = {
@@ -4712,9 +4896,49 @@ private slots:
         QCOMPARE(net.requests.size(), 2);
         QVERIFY(net.requests[1].url().query().contains("cursor=next"));
         QCOMPARE(sc.m_queue.last().toMap()["urn"].toString(), QString("soundcloud:tracks:9000"));
-        QVERIFY(sc.m_waveSeen.contains("soundcloud:tracks:42"));
-        QVERIFY(sc.m_waveSeen.size() > 3500);
+        QCOMPARE(sc.m_waveSeeds.size(), 1);
         QVERIFY(sc.m_waveRelatedNext.isEmpty());
+    }
+    void discoveryReserveReplaysOlderTracksDuringOutage() {
+        Network net; SoundCloud sc(nullptr, &net, secrets);
+        sc.set("configured", false);
+        sc.m_access = "test-access"; sc.m_expires = QDateTime::currentSecsSinceEpoch() + 3600;
+        sc.m_waveMode = "discovery";
+        const QVariantMap old{{"urn", "soundcloud:tracks:1"}, {"scripAutomaticRecommendation", true}};
+        const QVariantMap current{{"urn", "soundcloud:tracks:2"}, {"scripAutomaticRecommendation", true}};
+        sc.m_waveSeeds = {QVariantMap{{"urn", "soundcloud:tracks:10"}}};
+        sc.m_waveCandidates = {old, current};
+        sc.m_queue = {old, current}; sc.m_queueIndex = 1; sc.set("current", current);
+        net.responses = {{503, "{}"}, {403, "{}"}};
+        sc.advancePlayback(true);
+        QTRY_COMPARE(sc.m_queueIndex, 2);
+        QCOMPARE(Recommendations::id(sc.m_queue.last()), Recommendations::id(old));
+        QCOMPARE(sc.m_waveSeeds.size(), 1);
+    }
+    void discoveryFeedbackChangesRankingAndSurvivesReload() {
+        QSettings settings;
+        const QString account = "soundcloud:users:908";
+        settings.remove("recommendations/" + account);
+        Network net; SoundCloud sc(nullptr, &net, secrets);
+        sc.set("configured", false);
+        sc.loadRecommendationPreferences(account);
+        sc.m_waveMode = "discovery";
+        const QVariantMap artist{{"urn", "soundcloud:users:1"}};
+        const QVariantMap skipped{{"urn", "soundcloud:tracks:1"}, {"scripAutomaticRecommendation", true}};
+        const QVariantMap completed{{"urn", "soundcloud:tracks:2"}, {"user", artist},
+            {"genre", "House"}, {"scripAutomaticRecommendation", true}};
+        const QVariantMap similar{{"urn", "soundcloud:tracks:3"}, {"user", artist}, {"genre", "house"}};
+        const QVariantMap neutral{{"urn", "soundcloud:tracks:4"}};
+        sc.set("current", skipped);
+        sc.recordWaveFeedback(false);
+        ++sc.m_playGeneration;
+        sc.set("current", completed);
+        sc.recordWaveFeedback(true);
+        sc.loadRecommendationPreferences(account);
+        const auto ranked = sc.rankWaveTracks({neutral, skipped, similar});
+        QCOMPARE(ranked, (QVariantList{similar, neutral}));
+        QVERIFY(sc.waveCooldown(24).contains(Recommendations::id(completed)));
+        settings.remove("recommendations/" + account);
     }
     void discoveryAutomaticallyRetriesAnExhaustedGraphAndContinuesQueue() {
         Network net; SoundCloud sc(nullptr, &net, secrets);
@@ -4798,7 +5022,7 @@ private slots:
         sc.m_access = "test-access"; sc.m_expires = QDateTime::currentSecsSinceEpoch() + 3600;
         sc.m_waveMode = "discovery";
         sc.m_waveSeeds = {QVariantMap{{"urn", "soundcloud:tracks:1"}}};
-        sc.m_waveSeen.insert("soundcloud:tracks:1");
+        sc.m_waveFeedback = {QVariantMap{{"urn", "soundcloud:tracks:1"}}};
         net.responses = {{200, "{\"collection\":[{\"urn\":\"soundcloud:tracks:1\"},{\"urn\":\"soundcloud:tracks:2\"},{\"urn\":\"soundcloud:tracks:2\"}]}"}};
         sc.refillWave();
         QTRY_VERIFY(!sc.state()["waveBusy"].toBool());

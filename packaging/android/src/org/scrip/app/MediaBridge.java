@@ -62,6 +62,7 @@ public final class MediaBridge {
         ready = false; shuttingDown = true; ++lifecycle;
         synchronized (MediaBridge.class) { pendingPlay = false; }
         MAIN.post(() -> {
+            PlaybackService.cancelPendingMediaPlay();
             playing = active = buffering = hasTrack = preparing = false;
             if (context != null) {
                 context.stopService(new Intent(context, PlaybackService.class));
@@ -198,7 +199,11 @@ public final class MediaBridge {
             // Android может продолжать заглушать уже работающий декодер.
             if ((action == 4 || action == 0 && !active) && PlaybackService.instance != null
                     && !PlaybackService.instance.prepareUserPlayback()) return;
-            if (action == 5 || action == 6) recordDeferredAction(action);
+            if (action == 5 || action == 6) {
+                PlaybackService.cancelPendingMediaPlay();
+                preparing = false;
+                recordDeferredAction(action);
+            }
             nativeAction(action, value);
         }
         else {

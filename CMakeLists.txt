@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Sange VERSION 2.3.0 LANGUAGES CXX)
+project(Sange VERSION 2.3.1 LANGUAGES CXX)
 
 if(APPLE)
     if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
@@ -105,6 +105,12 @@ qt_add_shaders(scrip wave_shaders
 )
 qt_add_resources(scrip controls_style PREFIX "/" BASE "resources" FILES resources/qtquickcontrols2.conf)
 qt_add_resources(scrip callback_page PREFIX "/" FILES resources/callback.html)
+qt_add_resources(scrip interface_fonts PREFIX "/fonts" BASE "resources/fonts" FILES
+    resources/fonts/GoogleSansFlex.ttf
+    resources/fonts/GoogleSansCyrillic.ttf
+    resources/fonts/GoogleSansFlex-OFL.txt
+    resources/fonts/GoogleSans-OFL.txt
+)
 target_link_libraries(scrip PRIVATE Qt6::Quick Qt6::Network Qt6::Multimedia)
 function(scrip_secret_store target)
     target_sources(${target} PRIVATE src/secretstore.cpp src/secretstore.h)
@@ -139,7 +145,7 @@ if(ANDROID)
     endif()
     set_property(TARGET scrip APPEND PROPERTY QT_ANDROID_EXTRA_LIBS "${scrip_avformat}")
     set_target_properties(scrip PROPERTIES QT_ANDROID_PACKAGE_NAME org.scrip.app QT_ANDROID_APP_NAME "Sange"
-        QT_ANDROID_VERSION_CODE 20300 QT_ANDROID_VERSION_NAME "${SCRIP_APP_VERSION}"
+        QT_ANDROID_VERSION_CODE 20301 QT_ANDROID_VERSION_NAME "${SCRIP_APP_VERSION}"
         QT_QML_ROOT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/qml/android"
         QT_ANDROID_MIN_SDK_VERSION 28
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android")
@@ -193,6 +199,10 @@ include(CTest)
 if(BUILD_TESTING AND NOT ANDROID)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     find_package(Qt6 REQUIRED COMPONENTS QuickTest)
+    qt_add_executable(update_github_tests tests/tst_updategithub.cpp)
+    target_include_directories(update_github_tests PRIVATE src)
+    target_link_libraries(update_github_tests PRIVATE Qt6::Test)
+    add_test(NAME update_github COMMAND update_github_tests)
     if(Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
         qt_add_executable(scrip_hls_seek_tests tests/tst_hlsseek.cpp)
         target_link_libraries(scrip_hls_seek_tests PRIVATE Qt6::Test Qt6::Multimedia)
@@ -240,7 +250,7 @@ if(BUILD_TESTING AND NOT ANDROID)
     target_include_directories(scrip_tests PRIVATE src)
     target_link_libraries(scrip_tests PRIVATE Qt6::Test Qt6::Quick Qt6::Network Qt6::Multimedia)
     target_compile_definitions(scrip_tests PRIVATE SCRIP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_sources(scrip_tests PRIVATE src/desktopmedia.cpp src/desktopmedia.h)
+    target_sources(scrip_tests PRIVATE src/diagnostics.cpp src/diagnostics.h src/desktopmedia.cpp src/desktopmedia.h)
     if(WIN32)
         target_sources(scrip_tests PRIVATE src/smtc.cpp)
         target_link_libraries(scrip_tests PRIVATE windowsapp)

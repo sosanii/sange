@@ -26,6 +26,8 @@
 #include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QSettings>
+#include "updategithub.h"
+#include "diagnostics.h"
 #include <QNetworkInformation>
 #include <QGuiApplication>
 #include <QClipboard>
@@ -230,6 +232,15 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
     if (auto *gui = qobject_cast<QGuiApplication *>(qApp))
         connect(gui, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
             if (state != Qt::ApplicationActive) savePlaybackPosition();
+#ifdef Q_OS_LINUX
+            else if (m_systemStore && !m_userSession && !m_state.value("authBusy").toBool()
+                     && !m_storageRetryTimer.isActive()) {
+                // The desktop keyring can become available after the bounded
+                // startup retries. Recheck it when the user returns to Sange.
+                m_storageLoadFailures = 0;
+                loadStorage(true);
+            }
+#endif
         });
     m_saveTimer.setInterval(15000);
     connect(&m_saveTimer, &QTimer::timeout, this, &SoundCloud::savePlaybackPosition);
@@ -269,8 +280,9 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
     set("shuffle", preferences.value("player/shuffle", false).toBool());
     m_audio.setVolume(preferences.value("player/volume", 0.7).toDouble());
     set("volume", m_audio.volume());
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < AudioDsp::bandCount; ++i)
         m_equalizerGains[i] = qBound(-12.0, preferences.value(QString("player/equalizer/%1").arg(i), 0).toDouble(), 12.0);
+    m_equalizerPreview.configure(48000, 0, m_equalizerGains);
     m_playerEffects.setGains(m_equalizerGains); m_spareEffects.setGains(m_equalizerGains);
     set("equalizerPresets", preferences.value("player/equalizerPresets").toList());
     m_equalizerEnabled = equalizerAvailable() && preferences.value("player/equalizerEnabled", false).toBool();
@@ -352,7 +364,7 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
             if (media == m_activePlayer && m_controlsTrack.isEmpty()) updateAudioRouting();
         });
         connect(media, &QMediaPlayer::positionChanged, this, [this, media](qint64 p) {
-            if (media != m_activePlayer) return;
+            if (media != m_activePlayer || m_playbackRecovering) return;
             // Restore/seek emits positionChanged too; count progress only after the
             // saved start position has actually advanced while Qt is playing.
             if (p > m_startupInitialPosition && m_startupAudible) {
@@ -379,7 +391,7 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
         connect(media, &QMediaPlayer::seekableChanged, this, [this, media](bool) {
             if (media == m_activePlayer) { applyPendingSeek(); emit catalogChanged(); }
         });
-        connect(media, &QMediaPlayer::durationChanged, this, [this, media](qint64 d) { if (media == m_activePlayer) set("duration", d); });
+        connect(media, &QMediaPlayer::durationChanged, this, [this, media](qint64 d) { if (media == m_activePlayer && !m_playbackRecovering) set("duration", d); });
         connect(media, &QMediaPlayer::playbackStateChanged, this, [this, media] {
             if (media != m_activePlayer) { holdPreloadedAudio(media); return; }
             const bool playing = media->playbackState() == QMediaPlayer::PlayingState;
@@ -415,6 +427,7 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
                 holdPreloadedAudio(media);
                 return;
             }
+            if (m_playbackRecovering) return;
             if (m_startupPending && !m_startupLoadedLogged && m_startupSourceSet && !media->source().isEmpty() &&
                 (status == QMediaPlayer::LoadedMedia || status == QMediaPlayer::BufferedMedia)) {
                 startupStage("qt_loaded"); m_startupLoadedLogged = true;
@@ -456,14 +469,13 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
                 << "retry" << m_playbackRetries << "candidate" << m_streamCandidateIndex;
             m_playbackIdleSeconds = 0;
             if (m_startupPending && m_streamCandidateIndex + 1 < m_streamCandidates.size()) {
+                m_restorePosition = m_startupInitialPosition;
+                m_restoringPlayback = m_restorePosition > 0;
                 m_streamCache.interrupt(player().source());
                 player().stop(); player().setSource(QUrl{});
                 // Invalidate a resolver that may still complete for the old candidate.
-                m_restoringPlayback = m_startupInitialPosition > 0;
-                m_restorePosition = m_startupInitialPosition;
                 nextStream(++m_playGeneration, "stall_fallback");
-            } else if (m_playbackRetries >= 1) skipFailedPlayback();
-            else recoverPlayback();
+            } else recoverPlayback();
         }
     });
     m_playbackWatchdog.start();
@@ -471,6 +483,23 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
     connect(&m_callback, &QTcpServer::newConnection, this, &SoundCloud::callbackConnection);
     m_loginTimeout.setSingleShot(true); m_loginTimeout.setInterval(600000);
     connect(&m_loginTimeout, &QTimer::timeout, this, [this] { cancelLogin(); fail(sangeTr("Время ожидания входа истекло. Попробуйте снова.")); });
+    if (!network) {
+        QSettings settings;
+        set("automaticUpdateCheck", settings.value("updates/automaticCheck", true).toBool());
+        set("updateLastCheck", settings.value("updates/lastCheck").toString());
+        const auto pending = UpdateGitHub::stableVersion(settings.value("updates/pendingVersion").toString());
+        if (!pending.isNull()) {
+            const auto current = UpdateGitHub::stableVersion(QCoreApplication::applicationVersion());
+            const bool installed = QVersionNumber::compare(current, pending) >= 0;
+            set("updateInstallResult", installed ? sangeTr("Обновление установлено.")
+                                                : sangeTr("Предыдущее обновление не установилось."));
+            Diagnostics::record(installed ? QStringLiteral("update.install code=version_confirmed")
+                                          : QStringLiteral("update.install code=version_unchanged"));
+        }
+        settings.remove("updates/pendingVersion");
+        connect(&m_updateCheckTimer, &QTimer::timeout, this, [this] { checkForUpdates(false); });
+        m_updateCheckTimer.start(6 * 60 * 60 * 1000);
+    }
     QTimer::singleShot(0, this, [this, network] {
         if (!network) checkForUpdates(false);
 #if !defined(Q_OS_LINUX)
@@ -495,6 +524,8 @@ SoundCloud::~SoundCloud() {
 }
 #ifdef Q_OS_LINUX
 void SoundCloud::loadStorage(bool autoConnect) {
+    if (m_storageLoading) return;
+    m_storageLoading = true;
     if (!m_storageCompletion) {
         m_storageCompletion = std::make_shared<SoundCloudStorageCompletion>();
         m_storageCompletion->owner = this;
@@ -510,6 +541,7 @@ void SoundCloud::loadStorage(bool autoConnect) {
         std::lock_guard lock(completion->mutex);
         if (auto *owner = completion->owner) {
             QMetaObject::invokeMethod(owner, [owner, ok, connection, session, autoConnect, epoch] {
+                owner->m_storageLoading = false;
                 if (epoch == owner->m_epoch)
                     owner->finishStorageLoad(ok, connection, session, autoConnect);
             }, Qt::QueuedConnection);
@@ -521,7 +553,6 @@ void SoundCloud::finishStorageLoad(bool ok, const QJsonObject &connection, const
     m_storageReady = ok;
     if (ok) {
         m_storageRetryTimer.stop();
-        m_storageLoadFailures = 0;
         clearError();
         m_connection = connection;
         loadConfig();
@@ -531,10 +562,13 @@ void SoundCloud::finishStorageLoad(bool ok, const QJsonObject &connection, const
         }
     } else {
         fail(AuthStorage::errorMessage());
-        // Secret Service may start or unlock after the desktop application.
-        // Retry reads only; never replace the saved account with an empty session.
-        if (++m_storageLoadFailures < 15) m_storageRetryTimer.start();
     }
+    // Secret Service can temporarily report no items while its collections are
+    // starting. An error-free empty read must not permanently strand a saved
+    // account on the welcome screen. These bounded retries only read storage.
+    if (!ok || (m_useWorker && !m_userSession)) {
+        if (++m_storageLoadFailures < 15) m_storageRetryTimer.start();
+    } else m_storageLoadFailures = 0;
     if (ok && autoConnect && m_state.value("configured").toBool() && (!m_useWorker || m_userSession)) connectCatalog();
 }
 #endif
@@ -1313,7 +1347,7 @@ void SoundCloud::savePlayback() {
                                {"position", m_state.value("position")}, {"waveMode", m_waveMode},
                                {"waveNext", m_waveNext}, {"waveSeeds", m_waveSeeds}, {"waveFamiliar", m_familiarTracks}, {"waveCandidates", m_waveCandidates},
                                {"waveRelatedNext", m_waveRelatedNext}, {"waveLoadSeeds", m_waveLoadSeeds},
-                               {"waveSeedIndex", m_waveSeedIndex}, {"waveSeen", QStringList(m_waveSeen.values())}};
+                               {"waveSeedIndex", m_waveSeedIndex}, {"waveSourcePolicy", 1}, {"waveSeen", QStringList(m_waveSeen.values())}};
     const auto serialized = QJsonDocument::fromVariant(snapshot).toJson(QJsonDocument::Compact);
     if (!m_waveMode.isEmpty()) settings.setValue("playback/waves/" + m_waveMode, serialized);
     settings.setValue("playback/session", serialized);
@@ -1774,7 +1808,8 @@ void SoundCloud::relatedSources(const QVariantList &sources, std::function<bool(
                 for (auto &entry : tracks) {
                     auto track = entry.toMap();
                     track["recommendationSource"] = seed.value("title");
-                    track["recommendationSourceUrn"] = urn(seed); entry = track;
+                    track["recommendationSourceUrn"] = urn(seed);
+                    track["recommendationSourceAccount"] = Recommendations::artist(seed); entry = track;
                 }
                 batch->results[i] = tracks; finish();
             }, "GET", {}, true, [batch, current, finish](QString error) {
@@ -1875,13 +1910,26 @@ void SoundCloud::restoreWaveState(const QVariantMap &snapshot) {
     m_familiarTracks = snapshot.value("waveFamiliar").toList().mid(0, 200);
     m_waveCandidates = snapshot.value("waveCandidates").toList().mid(0, 120);
     m_waveMode = mode; m_waveNext = snapshot.value("waveNext").toString();
-    m_waveSeeds = snapshot.value("waveSeeds").toList();
-    m_waveRelatedNext = snapshot.value("waveRelatedNext").toString();
+    m_waveSeeds = snapshot.value("waveSeeds").toList().mid(0, 200);
+    const bool legacyDiscovery = mode == "discovery" && snapshot.value("waveSourcePolicy").toInt() != 1;
+    if (legacyDiscovery) {
+        const auto trusted = filterRecommendations(m_familiarTracks);
+        if (!trusted.isEmpty()) {
+            m_waveSeeds = trusted;
+        } else {
+            erase_if(m_waveSeeds, [this](const QVariant &entry) {
+                return recommendationExcluded(entry) || entry.toMap().value("scripAutomaticRecommendation").toBool();
+            });
+        }
+    }
+    m_waveRelatedNext = mode == "library" || snapshot.value("waveSourcePolicy").toInt() == 1
+        ? snapshot.value("waveRelatedNext").toString() : QString{};
     m_waveLoadSeeds = snapshot.value("waveLoadSeeds").toBool();
     m_waveRetryAttempts = 0;
-    m_waveSeedIndex = qMax(0, snapshot.value("waveSeedIndex").toInt());
+    m_waveSeedIndex = legacyDiscovery ? 0 : qBound(0, snapshot.value("waveSeedIndex").toInt(), 1000000);
     m_waveSeen.clear();
-    for (const auto &id : snapshot.value("waveSeen").toStringList()) m_waveSeen.insert(id);
+    if (mode == "library")
+        for (const auto &id : snapshot.value("waveSeen").toStringList()) m_waveSeen.insert(id);
     set("waveMode", mode);
 }
 void SoundCloud::stopWave() {
@@ -1935,34 +1983,27 @@ void SoundCloud::chooseWavePreference(int value) {
     for (int i = m_queue.size() - 1; i > m_queueIndex; --i) {
         if (!m_queue[i].toMap().value("scripAutomaticRecommendation").toBool()) continue;
         candidates.prepend(m_queue[i]);
-        if (!m_history.contains(m_queueIds[i])) m_waveSeen.remove(urn(m_queue[i].toMap()));
         m_queue.removeAt(i); m_queueIds.removeAt(i);
-    }
-    auto excluded = m_waveSeen;
-    for (const auto &entry : std::as_const(m_queue)) {
-        excluded.insert(urn(entry.toMap()));
-        m_waveSeen.insert(urn(entry.toMap()));
     }
     if (m_familiarTracks.isEmpty()) m_familiarTracks = items(m_firstLikes).mid(0, 200);
     if (m_waveMode != "discovery") {
         m_waveNext.clear(); m_waveRelatedNext.clear(); m_waveLoadSeeds = false;
-        m_waveSeeds = Recommendations::seeds(m_familiarTracks);
-        if (m_waveSeeds.isEmpty() && m_queueIndex >= 0 && m_queueIndex < m_queue.size())
+        m_waveSeeds = filterRecommendations(m_familiarTracks);
+        if (m_waveSeeds.isEmpty() && m_queueIndex >= 0 && m_queueIndex < m_queue.size()
+            && !m_queue[m_queueIndex].toMap().value("scripAutomaticRecommendation").toBool()
+            && !recommendationExcluded(m_queue[m_queueIndex]))
             m_waveSeeds = {m_queue[m_queueIndex]};
         m_waveSeedIndex = 0;
     }
     m_waveMode = "discovery"; set("waveMode", m_waveMode);
-    const auto selected = Recommendations::mix(filterRecommendations(m_familiarTracks),
-        filterRecommendations(withLikeStates(candidates)), value, 20, excluded);
+    const auto selected = Recommendations::mix(rankWaveTracks(m_familiarTracks),
+        rankWaveTracks(candidates), value, 8, waveCooldown(24));
     int first = -1;
     for (const auto &entry : selected) {
         auto track = entry.toMap(); track["scripAutomaticRecommendation"] = true;
         const int at = first < 0 ? m_queueIndex + 1 : m_queue.size();
         if (first < 0) first = at;
         m_queue.insert(at, track); m_queueIds.insert(at, m_nextQueueId++);
-        m_waveSeen.insert(urn(track));
-        m_waveSeeds.append(track);
-        if (m_waveSeeds.size() > 100) m_waveSeeds.removeFirst();
     }
     m_plannedId = -1; m_forceNext = false;
     set("queue", m_queue);
@@ -1993,17 +2034,93 @@ void SoundCloud::scheduleWaveRefill() {
     m_waveRetryTimer.start(int(qMin(delay, qint64(std::numeric_limits<int>::max()))));
     savePlayback();
 }
+bool SoundCloud::appendWaveTracks(const QVariantList &tracks) {
+    int firstAdded = m_queue.size();
+    for (const auto &entry : tracks) {
+        const auto id = Recommendations::id(entry);
+        if (!Recommendations::playable(entry)) continue;
+        if (m_waveMode == "library") {
+            if (m_waveSeen.contains(id)) continue;
+            m_waveSeen.insert(id); m_queue.append(entry);
+        } else {
+            auto track = entry.toMap();
+            track["scripAutomaticRecommendation"] = true;
+            m_queue.append(track);
+        }
+    }
+    if (m_waveMode == "library" && m_waveNext.isEmpty()) m_waveSeen.clear();
+    if (m_queue.size() == firstAdded) return false;
+    m_waveEmptyPages = 0; m_waveRetryAttempts = 0;
+    if (m_queueIndex > 40) {
+        const int remove = m_queueIndex - 24;
+        firstAdded -= remove;
+        syncQueueOrder(); m_queueIds = m_queueIds.mid(remove);
+        m_queue = m_queue.mid(remove); m_queueIndex -= remove;
+        ++m_preloadGeneration; m_preloadIndex = -1; m_preloadUrn.clear();
+        set("queueIndex", m_queueIndex);
+    }
+    set("queue", m_queue);
+    if (m_wavePreferenceWaiting) {
+        const int target = m_queueIndex + 1;
+        syncQueueOrder();
+        m_queue.move(firstAdded, target); m_queueIds.move(firstAdded, target);
+        set("queue", m_queue); playQueue(target);
+    } else if (m_waveWaiting) {
+        playQueue(m_queueIndex + 1);
+    } else {
+        savePlayback(); prepareNext();
+    }
+    return true;
+}
+
+bool SoundCloud::refillWaveFromReserve() {
+    if ((!m_waveWaiting && !m_wavePreferenceWaiting && !m_state.value("playbackActive").toBool()) ||
+        m_queue.size() - m_queueIndex > 5) return false;
+    const auto known = rankWaveTracks(m_familiarTracks);
+    const auto fresh = rankWaveTracks(m_waveCandidates);
+    for (const int distance : {24, 12, 6, 3, 1}) {
+        if (distance < 24 && m_queueIndex + 1 < m_queue.size() && !m_wavePreferenceWaiting) break;
+        const auto excluded = waveCooldown(distance);
+        auto selected = Recommendations::mix(known, fresh, m_recommendationPreference, 8, excluded);
+        if (selected.isEmpty()) selected = Recommendations::select(known, 8, excluded);
+        if (appendWaveTracks(selected)) return true;
+    }
+    return false;
+}
+
 void SoundCloud::refillWave() {
     if (m_waveMode.isEmpty() || m_state.value("waveBusy").toBool()) return;
     const int generation = m_waveGeneration;
-    const bool seeds = m_waveMode == "discovery" && (m_waveSeeds.isEmpty() || m_waveLoadSeeds);
+    if (m_waveMode == "discovery") {
+        const auto usable = [this](const QVariant &seed) {
+            const auto id = Recommendations::id(seed);
+            return !recommendationExcluded(seed) && Recommendations::playable(seed)
+                && m_likeOverrides.value(id, true);
+        };
+        if (erase_if(m_waveSeeds, [usable](const QVariant &seed) { return !usable(seed); })) {
+            m_waveRelatedNext.clear(); m_waveSeedIndex = 0;
+        }
+        if (m_waveRelatedNext.isEmpty()) {
+            QSet<QString> ids;
+            for (const auto &seed : m_waveSeeds) ids.insert(Recommendations::id(seed));
+            for (const auto &track : m_familiarTracks) {
+                const auto id = Recommendations::id(track);
+                if (ids.contains(id) || !track.toMap().value("user_favorite").toBool() || !usable(track)) continue;
+                m_waveSeeds.prepend(track);
+                if (m_waveSeeds.size() > 200) m_waveSeeds.removeLast();
+                ids.insert(id);
+                m_waveSeedIndex = 0;
+            }
+        }
+    }
+    const bool seeds = m_waveMode == "discovery" && (m_waveSeeds.isEmpty() || m_waveLoadSeeds ||
+        (m_waveRelatedNext.isEmpty() && !m_waveNext.isEmpty() && !m_familiarTracks.isEmpty() && m_waveSeedIndex >= 12));
     QString path;
     if (m_waveMode == "library" || seeds)
         path = m_waveNext.isEmpty() ? QString("/me/likes/tracks?limit=50&linked_partitioning=true") : m_waveNext;
     else if (!m_waveRelatedNext.isEmpty()) path = m_waveRelatedNext;
     else {
-        m_waveSeedIndex %= m_waveSeeds.size();
-        const auto seed = m_waveSeeds[m_waveSeedIndex++].toMap();
+        const auto seed = m_waveSeeds[m_waveSeedIndex++ % m_waveSeeds.size()].toMap();
         path = apiPath("tracks", urn(seed)) + "/related?limit=40&linked_partitioning=true";
     }
     set("waveBusy", true); set("waveError", "");
@@ -2017,21 +2134,24 @@ void SoundCloud::refillWave() {
             const auto seed = m_waveSeeds[(m_waveSeedIndex - 1 + m_waveSeeds.size()) % m_waveSeeds.size()].toMap();
             for (auto &entry : tracks) {
                 auto track = entry.toMap(); track["recommendationSource"] = seed.value("title");
-                track["recommendationSourceUrn"] = urn(seed); entry = track;
+                track["recommendationSourceUrn"] = urn(seed);
+                track["recommendationSourceAccount"] = Recommendations::artist(seed); entry = track;
             }
         }
         if (seeds) {
             m_waveLoadSeeds = false;
+            m_waveSeedIndex = 0;
             m_familiarTracks = (m_familiarTracks + tracks).mid(0, 200);
             for (const auto &entry : tracks) {
                 const auto id = urn(entry.toMap());
-                if (Recommendations::playable(entry) && !m_waveSeen.contains(id)) {
-                    m_waveSeeds.append(entry);
-                    if (m_waveSeeds.size() > 100) m_waveSeeds.removeFirst();
-                }
+                if (Recommendations::playable(entry) && !recommendationExcluded(entry)
+                    && std::none_of(m_waveSeeds.cbegin(), m_waveSeeds.cend(), [&id](const QVariant &seed) {
+                        return Recommendations::id(seed) == id;
+                    })) m_waveSeeds.append(entry);
             }
             m_waveNext = doc.object().value("next_href").toString();
-            if (m_waveNext == path) m_waveNext.clear();
+            if (m_waveNext == path || m_waveSeeds.size() >= 200) m_waveNext.clear();
+            m_waveSeeds = m_waveSeeds.mid(0, 200);
             if (!m_waveSeeds.isEmpty()) { refillWave(); return; }
         } else {
             if (m_waveMode == "discovery") {
@@ -2039,70 +2159,41 @@ void SoundCloud::refillWave() {
                 if (m_waveRelatedNext == path) m_waveRelatedNext.clear();
             }
             if (m_waveMode == "library") m_waveNext = doc.object().value("next_href").toString();
-            const auto before = m_queue.size();
-            // A finite library cycles only after all its pages have been consumed.
-            if (m_waveMode == "library" && m_waveNext.isEmpty() && tracks.isEmpty()) m_waveSeen.clear();
             if (m_waveMode == "library") {
+                if (m_waveNext.isEmpty() && tracks.isEmpty()) m_waveSeen.clear();
                 for (int i = tracks.size() - 1; i > 0; --i)
                     tracks.swapItemsAt(i, QRandomGenerator::global()->bounded(i + 1));
-            }
-            if (m_waveMode == "discovery") {
-                m_waveCandidates = tracks.mid(0, 120);
-                auto excluded = m_waveSeen;
-                for (const auto &entry : std::as_const(m_queue)) excluded.insert(urn(entry.toMap()));
-                tracks = Recommendations::mix(filterRecommendations(m_familiarTracks),
-                    filterRecommendations(withLikeStates(tracks)), m_recommendationPreference, 20, excluded);
-                for (auto &entry : tracks) {
-                    auto track = entry.toMap(); track["scripAutomaticRecommendation"] = true; entry = track;
+            } else {
+                // Keep playable candidates from several refills for sparse graphs and outages.
+                QVariantList reserve;
+                QSet<QString> ids;
+                for (const auto &entry : tracks + m_waveCandidates) {
+                    const auto id = Recommendations::id(entry);
+                    if (!Recommendations::playable(entry) || recommendationExcluded(entry) || ids.contains(id)) continue;
+                    ids.insert(id); reserve.append(entry);
+                    if (reserve.size() == 120) break;
                 }
+                m_waveCandidates = reserve;
+                tracks = Recommendations::mix(rankWaveTracks(m_familiarTracks), rankWaveTracks(tracks),
+                    m_recommendationPreference, 8, waveCooldown(24));
             }
-            for (const auto &entry : tracks) {
-                const auto id = urn(entry.toMap());
-                if (!Recommendations::playable(entry) || m_waveSeen.contains(id)) continue;
-                m_waveSeen.insert(id); m_queue.append(entry);
-                if (m_waveMode == "discovery") {
-                    m_waveSeeds.append(entry);
-                    if (m_waveSeeds.size() > 100) m_waveSeeds.removeFirst();
-                }
-            }
-            if (m_waveMode == "library" && m_waveNext.isEmpty()) m_waveSeen.clear();
-            if (m_queue.size() > before) {
-                int firstAdded = int(before);
-                m_waveEmptyPages = 0; m_waveRetryAttempts = 0;
-                // Keep a short playback history and a bounded session footprint.
-                if (m_queueIndex > 40) {
-                    const int remove = m_queueIndex - 20;
-                    firstAdded -= remove;
-                    syncQueueOrder(); m_queueIds = m_queueIds.mid(remove);
-                    m_queue = m_queue.mid(remove); m_queueIndex -= remove;
-                    ++m_preloadGeneration; m_preloadIndex = -1; m_preloadUrn.clear();
-                    set("queueIndex", m_queueIndex);
-                }
-                set("queue", m_queue);
-                if (m_wavePreferenceWaiting) {
-                    m_wavePreferenceWaiting = false;
-                    const int target = m_queueIndex + 1;
-                    syncQueueOrder();
-                    m_queue.move(firstAdded, target); m_queueIds.move(firstAdded, target);
-                    set("queue", m_queue); playQueue(target);
-                }
-                else if (m_waveWaiting) { m_waveWaiting = false; playQueue(m_queueIndex + 1); }
-                else { savePlayback(); prepareNext(); }
-                return;
-            }
+            if (appendWaveTracks(tracks)) return;
         }
         m_waveEmptyPages += multiple ? 3 : 1;
         if (m_waveEmptyPages < 6 && (!m_waveSeeds.isEmpty() || !m_waveNext.isEmpty())) { refillWave(); return; }
         if (m_waveMode == "discovery") {
             m_waveRelatedNext.clear();
             m_waveLoadSeeds = !m_waveNext.isEmpty();
+            if (!m_waveLoadSeeds && refillWaveFromReserve()) return;
             scheduleWaveRefill();
         } else set("waveError", sangeTr("Добавьте любимые треки и попробуйте снова."));
     };
     auto failed = [this, generation](QString) {
         if (generation != m_waveGeneration) return;
         set("waveBusy", false);
-        if (m_waveMode == "discovery") scheduleWaveRefill();
+        if (m_waveMode == "discovery") {
+            if (!refillWaveFromReserve()) scheduleWaveRefill();
+        }
         else set("waveError", sangeTr("Волна не загрузилась. Проверьте подключение и повторите."));
     };
     if (multiple) {
@@ -2325,6 +2416,7 @@ void SoundCloud::pausePlayback() {
     savePlayback();
 }
 void SoundCloud::resumePlayback() {
+    if (m_playbackRecovering) return;
     if (player().error() != QMediaPlayer::NoError && !m_state.value("current").toMap().isEmpty()) {
         startTrack(m_state.value("current").toMap(), true, m_state.value("position").toLongLong());
         return;
@@ -2336,11 +2428,13 @@ void SoundCloud::resumePlayback() {
         return;
     }
     if (player().source().isEmpty()) {
-        if (m_state.value("buffering").toBool()) set("playbackActive", true);
-        else if (m_queueIndex >= 0 && m_queueIndex < m_queue.size()) {
-            const qint64 saved = m_state.value("position").toLongLong();
-            startTrack(m_queue[m_queueIndex].toMap(), saved <= 0, saved);
-            if (saved > 0 && m_restoringPlayback && m_state.value("buffering").toBool()) set("playbackActive", true);
+        if (m_state.value("buffering").toBool()) {
+            set("playbackActive", true);
+        } else {
+            auto track = m_state.value("current").toMap();
+            if (track.isEmpty() && m_queueIndex >= 0 && m_queueIndex < m_queue.size())
+                track = m_queue[m_queueIndex].toMap();
+            if (!track.isEmpty()) startTrack(track, true, m_state.value("position").toLongLong());
         }
         return;
     }
@@ -2385,7 +2479,7 @@ void SoundCloud::seek(qint64 position) {
     applyPendingSeek();
 }
 void SoundCloud::applyPendingSeek() {
-    if (m_pendingSeek < 0 || !player().isSeekable()) return;
+    if (m_playbackRecovering || m_pendingSeek < 0 || !player().isSeekable()) return;
     const auto status = player().mediaStatus();
     if (status == QMediaPlayer::NoMedia || status == QMediaPlayer::LoadingMedia || status == QMediaPlayer::InvalidMedia) return;
     const qint64 target = player().duration() > 0 ? qMin(m_pendingSeek, player().duration()) : m_pendingSeek;
@@ -2574,22 +2668,25 @@ void SoundCloud::recoverPlayback() {
         return;
     }
     m_recoveryPosition = m_pendingSeek >= 0 ? m_pendingSeek :
-        qMax(m_state.value("position").toLongLong(), player().position());
+        qMax(m_state.value("position").toLongLong(), m_restoringPlayback ? m_restorePosition : player().position());
     m_playbackRecovering = true;
     m_connectionFailures = 0;
     ++m_playGeneration; // Ignore requests belonging to the broken source.
     m_startupPending = false;
+    if (m_crossfadeStarted) finishCrossfade(false);
     cancelPreload();
     m_streamCache.interrupt(player().source());
     player().stop();
+    player().setSource(QUrl{});
     set("position", m_recoveryPosition);
+    savePlaybackPosition();
     set("buffering", true);
     m_playbackRecoveryTimer.start(1500);
 }
 void SoundCloud::checkPlaybackConnection() {
     if (!m_playbackRecovering || !m_state.value("playbackActive").toBool()) return;
     const int generation = m_playGeneration;
-    QNetworkRequest request(QUrl("https://api.soundcloud.com/"));
+    QNetworkRequest request(apiTransport(QUrl("https://api.soundcloud.com/")));
     request.setTransferTimeout(10000);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     auto *reply = m_network->get(request);
@@ -2601,13 +2698,19 @@ void SoundCloud::checkPlaybackConnection() {
             !m_state.value("playbackActive").toBool()) return;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 0 || status == 429 || status >= 500) {
-            if (++m_connectionFailures >= 2) { skipFailedPlayback(); return; }
-            m_playbackRecoveryTimer.start(status == 429 ? 60000 : 1500);
+            if (++m_connectionFailures >= 6) {
+                pausePlayback();
+                fail(status == 429 ? sangeTr("SoundCloud ограничил запросы. Повторите позже.")
+                    : sangeTr("Не удалось восстановить связь с SoundCloud. Проверьте подключение и нажмите «Воспроизвести»."));
+                return;
+            }
+            const int delay = 1500 * (1 << (m_connectionFailures - 1));
+            m_playbackRecoveryTimer.start(status == 429 ? 60000 : delay);
             return;
         }
         m_playbackRecovering = false;
         if (++m_playbackRetries <= 2) {
-            startTrack(m_state.value("current").toMap(), true, m_recoveryPosition, true);
+            startTrack(m_state.value("current").toMap(), true, m_pendingSeek >= 0 ? m_pendingSeek : m_recoveryPosition, true);
             return;
         }
         skipFailedPlayback();
@@ -2747,6 +2850,18 @@ void SoundCloud::like(const QVariantMap &item) {
         confirmEngagementCount(item, false, liked);
         m_likeOverrides.insert(id, !liked);
         if (liked) m_likedTracks.remove(id); else m_likedTracks.insert(id);
+        if (m_waveMode == "discovery") {
+            erase_if(m_familiarTracks, [&id](const QVariant &track) { return Recommendations::id(track) == id; });
+            if (!liked && Recommendations::playable(item)) {
+                auto seed = withLikeState(item);
+                seed.remove("scripAutomaticRecommendation");
+                seed.remove("recommendationSource");
+                seed.remove("recommendationSourceUrn");
+                seed.remove("recommendationSourceAccount");
+                m_familiarTracks.prepend(seed);
+                if (m_familiarTracks.size() > 200) m_familiarTracks.removeLast();
+            }
+        }
         refreshLikeStates({id});
         m_firstLikes = {};
         m_listings.remove("/me/likes/tracks?limit=30&linked_partitioning=true");

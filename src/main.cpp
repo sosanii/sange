@@ -22,6 +22,7 @@
 #include <QTimer>
 #include "artworknetwork.h"
 #include <QQuickWindow>
+#include <QFontDatabase>
 #include <QQmlContext>
 #include <cstdlib>
 #include <cstdio>
@@ -118,6 +119,18 @@ int main(int argc, char *argv[])
         if (!linkServer.listen(socketName)) return EXIT_FAILURE;
     }
 #endif
+    QStringList interfaceFontFamilies;
+    for (const auto &path : {QStringLiteral(":/fonts/GoogleSansFlex.ttf"),
+                            QStringLiteral(":/fonts/GoogleSansCyrillic.ttf")}) {
+        const int fontId = QFontDatabase::addApplicationFont(path);
+        if (fontId >= 0)
+            interfaceFontFamilies.append(QFontDatabase::applicationFontFamilies(fontId));
+    }
+    if (!interfaceFontFamilies.isEmpty()) {
+        QFont interfaceFont = QGuiApplication::font();
+        interfaceFont.setFamilies(interfaceFontFamilies);
+        QGuiApplication::setFont(interfaceFont);
+    }
     LanguageController language;
     app.installTranslator(&language);
     Diagnostics diagnostics;

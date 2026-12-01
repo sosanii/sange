@@ -186,8 +186,13 @@ use `gh api --allow-escape-sequences .../actions/jobs/<id>/logs` into a log file
 
 ## Updater contract
 
-The application checks `sykia/sange`'s latest release on startup. Download and
-installation are user initiated. Each platform needs exactly one matching asset,
+The current application checks GitHub repository ID `1401217473` at
+`/repositories/1401217473/releases/latest`. The canonical release URL in the
+response supplies the current owner and repository name. The check runs on
+startup and every six hours when enabled. Checks can also be started manually.
+A bounded local response cache is reused only after GitHub returns HTTP 304.
+Unconditional discovery refreshes the repository path at least daily when
+GitHub is reachable. Download and installation are user initiated. Each platform needs exactly one matching asset,
 positive size no larger than 1 GiB, and a valid `sha256:` digest:
 
 | Platform | Required filename suffix |
@@ -199,9 +204,11 @@ positive size no larger than 1 GiB, and a valid `sha256:` digest:
 | macOS Apple Silicon | `-macOS-arm64.dmg` |
 | macOS Intel | `-macOS-x86_64.dmg` |
 
-Canonical download URLs start with
-`https://github.com/sykia/sange/releases/download/`. Verify redirect hosts,
-complete size and SHA-256, not just HTTP 200 or filename. macOS opens the verified
+Canonical download URLs must match the repository, tag and asset name from
+the current release response. The client authorizes redirects only to the
+GitHub release asset CDN hosts and verifies complete size and SHA-256. The
+GitHub release response and digest are authenticated by HTTPS. Independent
+metadata signatures require a separate trust root. macOS opens the verified
 DMG; replacement in Applications remains a user action. Windows/Linux/Android
 2.0.0 and older binaries allow only the former `sykia/SCrip` path and require a
 one-time manual in-place upgrade. A new release cannot change those installed

@@ -32,6 +32,12 @@ Local filtering searches only loaded rows. Whole-collection search is a separate
 - System media controls and Android background playback.
 - Seek using the supplied track waveform in the desktop track page or expanded Android player. If the image is missing or unsupported, the normal progress line remains available.
 
+The ten-band equalizer in Settings → Sound covers 32 Hz to 12 kHz in 0.5 dB
+steps. Use a built-in preset or save your own. The response graph shows the
+filter curve and the output curve after automatic gain compensation. The
+equalizer applies to local audio and SoundCloud tracks with a compatible license
+when the Qt FFmpeg multimedia backend is available.
+
 **Hide incomplete tracks** in Settings → Sound is optional and saved across
 restarts. Enabling it immediately hides preview-only tracks from home shelves,
 feeds, collections and playlist views, and removes them from the playback queue,

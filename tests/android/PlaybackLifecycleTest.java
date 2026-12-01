@@ -7,6 +7,7 @@ import android.graphics.*;
 import android.media.session.*;
 import android.net.Uri;
 import android.os.*;
+import android.view.KeyEvent;
 import java.lang.reflect.*;
 
 /** Проверяет настоящую службу на Android без SoundCloud и загрузки музыки. */
@@ -298,6 +299,19 @@ public final class PlaybackLifecycleTest extends Instrumentation {
             snapshot(false, false, false, true);
             check(false, false, PlaybackState.STATE_PAUSED);
             require(transitionStops.getInt(transitionService) == beforePauseStops + 1, "Pause не снял foreground ровно один раз");
+            MediaSession mediaSession = (MediaSession) field(service, transitionService, "session");
+            MediaController mediaController = mediaSession.getController();
+            require(mediaController.dispatchMediaButtonEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_HEADSETHOOK)),
+                "Сессию нельзя вызвать кнопкой гарнитуры");
+            waitForIdleSync();
+            check(false, false, PlaybackState.STATE_PAUSED);
+            require(mediaController.dispatchMediaButtonEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_HEADSETHOOK)),
+                "Сессию нельзя вызвать кнопкой гарнитуры");
+            for (int i = 0; i < 50 && transitionStarts.getInt(transitionService) == beforePauseStarts; ++i) {
+                SystemClock.sleep(100);
+                waitForIdleSync();
+            }
+            check(true, true, PlaybackState.STATE_BUFFERING);
             snapshot(true, true, false, true);
             check(true, true, PlaybackState.STATE_PLAYING);
             require(transitionStarts.getInt(transitionService) == beforePauseStarts + 1, "Play не вошёл в foreground ровно один раз");
