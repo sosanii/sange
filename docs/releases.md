@@ -316,3 +316,10 @@ audits. Ordinary CI and unmarked future releases keep their default checks.
 - The Android universal APK retains the previous signing certificate and uses
   version code 20301. The Android emulator preserved application data when
   upgrading from 2.3.0 and passed the playback lifecycle instrumentation.
+- The initial Apple Silicon PluginTests run sampled popup opacity before the
+  offscreen transition had advanced. The repeat on the build commit reproduced
+  that assertion. The UI test now waits for the close signal and sets the
+  initial opacity before checking the reopen. The production files match the
+  package build commit. The corrected test run is `46676584491`.
+- Linux CTest passed all 11 suites, including decoded HLS seeks, MPRIS and
+  equalizer playback. The desktop Secret Service round trip ran separately.
