@@ -137,7 +137,7 @@ int main(int argc, char *argv[])
     DnsRoute dnsRoute;
     SoundCloud soundcloud;
     QObject::connect(&soundcloud, &SoundCloud::catalogChanged, &diagnostics, [&soundcloud, lastPlaybackState = QString{}]() mutable {
-        const auto state = soundcloud.state();
+        const auto state = soundcloud.playbackState();
         const auto summary = QString("Playback: playing=%1 buffering=%2 active=%3 quality=%4")
             .arg(state.value("playing").toBool()).arg(state.value("buffering").toBool())
             .arg(state.value("playbackActive").toBool()).arg(state.value("playbackQuality").toInt());
@@ -174,10 +174,19 @@ int main(int argc, char *argv[])
     Lyrics lyrics;
     Plugins plugins;
     plugins.setPlayerCommand(playerCommandHandler(soundcloud));
-    plugins.updatePlayer(soundcloud.state());
-    QObject::connect(&soundcloud, &SoundCloud::catalogChanged, &plugins, [&] { plugins.updatePlayer(soundcloud.state()); });
+    // Plugins receive the playback snapshot plus the two fields they read
+    // from the full state, instead of copying the whole catalog (which, with
+    // preview tracks hidden, also refilters every listing on each call).
+    auto pluginState = [&soundcloud] {
+        auto snapshot = soundcloud.playbackState();
+        snapshot["signedIn"] = soundcloud.signedIn();
+        snapshot["queue"] = soundcloud.queueTracks();
+        return snapshot;
+    };
+    plugins.updatePlayer(pluginState());
+    QObject::connect(&soundcloud, &SoundCloud::catalogChanged, &plugins, [&] { plugins.updatePlayer(pluginState()); });
     // Получаем свежий прогресс только при наличии подписок, не на каждом тике backend.
-    QObject::connect(&plugins, &Plugins::progressSnapshotRequested, &plugins, [&] { plugins.updatePlayer(soundcloud.state()); });
+    QObject::connect(&plugins, &Plugins::progressSnapshotRequested, &plugins, [&] { plugins.updatePlayer(pluginState()); });
     ArtworkNetworkFactory artwork;
 #ifdef Q_OS_ANDROID
     AndroidMedia androidMedia(&soundcloud, &artwork);

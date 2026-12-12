@@ -1,5 +1,6 @@
 #include "trackwaveform.h"
 #include <QBuffer>
+#include <QColor>
 #include <QtEndian>
 #include <QCache>
 #include <QImageReader>
@@ -50,7 +51,7 @@ QImage TrackWaveform::decode(const QByteArray &bytes) {
     bool transparent = false, content = false;
     for (int y = 0; y < image.height() && !(transparent && content); ++y)
         for (int x = 0; x < image.width() && !(transparent && content); ++x) {
-            const auto alpha = image.pixelColor(x,y).alpha();
+            const auto alpha = qAlpha(image.pixel(x,y));
             transparent |= alpha == 0; content |= alpha > 0;
         }
     if (!transparent || !content) return {};
@@ -114,15 +115,15 @@ void TrackWaveform::tint() {
         // SoundCloud PNGs may encode the area outside the waveform.
         qint64 center = 0, edges = 0;
         for (int x = 0; x < m_image.width(); ++x) {
-            center += m_image.pixelColor(x, m_image.height() / 2).alpha();
-            edges += m_image.pixelColor(x, 0).alpha();
+            center += qAlpha(m_image.pixel(x, m_image.height() / 2));
+            edges += qAlpha(m_image.pixel(x, 0));
         }
         const bool inverted = edges > center;
         m_levels.resize(m_image.width());
         for (int x = 0; x < m_image.width(); ++x) {
             qreal sum = 0;
             for (int y = 0; y < m_image.height(); ++y) {
-                const qreal alpha = m_image.pixelColor(x, y).alphaF();
+                const qreal alpha = qAlpha(m_image.pixel(x, y)) / 255.0;
                 sum += inverted ? 1 - alpha : alpha;
             }
             m_levels[x] = sum / m_image.height();

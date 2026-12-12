@@ -11,9 +11,9 @@
 
 namespace {
 constexpr qint64 maximumObject = 8 * 1024 * 1024;
-void respond(QTcpSocket *socket, int status, const QByteArray &body, const QByteArray &type = "application/octet-stream", const QByteArray &extra = {}, bool head = false) {
+void respond(QTcpSocket *socket, int status, const QByteArray &body, const QByteArray &type = "application/octet-stream", const QByteArray &extra = {}, bool head = false, qint64 contentLength = -1) {
     if (!socket || socket->state() != QAbstractSocket::ConnectedState) return;
-    socket->write("HTTP/1.1 " + QByteArray::number(status) + " OK\r\nConnection: close\r\nContent-Type: " + type + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n" + extra + "\r\n");
+    socket->write("HTTP/1.1 " + QByteArray::number(status) + " OK\r\nConnection: close\r\nContent-Type: " + type + "\r\nContent-Length: " + QByteArray::number(contentLength >= 0 ? contentLength : body.size()) + "\r\n" + extra + "\r\n");
     if (!head) socket->write(body);
     socket->disconnectFromHost();
 }
@@ -107,6 +107,7 @@ void StreamCacheWorker::warm(const QUrl &local) {
 }
 QByteArray StreamCacheWorker::playlist(const QByteArray &body, const Resource &resource) {
     QByteArray result;
+    result.reserve(body.size() + 16);
     QStringList children;
     const QRegularExpression uri(QStringLiteral("URI=\"([^\"]+)\""));
     const bool fragmentedMp4 = body.contains("#EXT-X-MAP:");
@@ -116,7 +117,7 @@ QByteArray StreamCacheWorker::playlist(const QByteArray &body, const Resource &r
             const QUrl local = map(resource.remote.resolved(QUrl(QString::fromUtf8(line))), resource.root,
                                    fragmentedMp4 ? QStringLiteral("m4s") : QString{});
             children.append(local.path().mid(1)); line = local.toEncoded();
-        } else if (line.startsWith('#')) {
+        } else if (line.startsWith('#') && line.contains("URI=\"")) {
             QString text = QString::fromUtf8(line);
             auto matches = uri.globalMatch(text);
             QList<QRegularExpressionMatch> found;
@@ -172,23 +173,29 @@ void StreamCacheWorker::fetch(const QString &key, QPointer<QTcpSocket> socket, Q
     if (auto *entry = m_cache.object(key)) {
         QFile file(entry->file);
         if (file.open(QIODevice::ReadOnly)) {
-            QByteArray body = file.readAll(), extra = "Accept-Ranges: bytes\r\n";
+            const qint64 size = file.size();
+            QByteArray body, extra = "Accept-Ranges: bytes\r\n";
             int status = 200;
+            qint64 length = size, start = 0;
             if (!range.isEmpty()) {
                 const auto match = QRegularExpression(QStringLiteral("^bytes=(\\d*)-(\\d*)$")).match(QString::fromLatin1(range));
                 if (!match.hasMatch() || (match.captured(1).isEmpty() && match.captured(2).isEmpty())) { respond(socket, 416, {}); return; }
-                const qint64 size = body.size();
                 bool startValid = true, endValid = true;
                 if (!match.captured(1).isEmpty()) match.captured(1).toLongLong(&startValid);
                 if (!match.captured(2).isEmpty()) match.captured(2).toLongLong(&endValid);
                 if (!startValid || !endValid) { respond(socket, 416, {}, {}, "Content-Range: bytes */" + QByteArray::number(size) + "\r\n", head); return; }
-                qint64 start = match.captured(1).isEmpty() ? qMax<qint64>(0, size - match.captured(2).toLongLong()) : match.captured(1).toLongLong();
-                qint64 end = match.captured(1).isEmpty() || match.captured(2).isEmpty() ? size - 1 : qMin(size - 1, match.captured(2).toLongLong());
+                start = match.captured(1).isEmpty() ? qMax<qint64>(0, size - match.captured(2).toLongLong()) : match.captured(1).toLongLong();
+                const qint64 end = match.captured(1).isEmpty() || match.captured(2).isEmpty() ? size - 1 : qMin(size - 1, match.captured(2).toLongLong());
                 if (start > end || start >= size) { respond(socket, 416, {}, {}, "Content-Range: bytes */" + QByteArray::number(size) + "\r\n"); return; }
                 extra += "Content-Range: bytes " + QByteArray::number(start) + '-' + QByteArray::number(end) + '/' + QByteArray::number(size) + "\r\n";
-                body = body.mid(start, end - start + 1); status = 206;
+                length = end - start + 1; status = 206;
             }
-            respond(socket, status, body, entry->type, extra, head); return;
+            if (!head) {
+                // Read only the requested slice instead of the whole object.
+                if (status == 206) file.seek(start);
+                body = file.read(length);
+            }
+            respond(socket, status, body, entry->type, extra, head, length); return;
         }
         m_cache.remove(key);
     }
@@ -275,8 +282,14 @@ void StreamCacheWorker::fetch(const QString &key, QPointer<QTcpSocket> socket, Q
         state->received += chunk.size();
         if (!state->manifest && !state->atomic && socket && !head) socket->write(chunk);
         if (!state->tooLarge) {
-            state->body += chunk;
-            if (state->body.size() > maximumObject) { state->body.clear(); state->tooLarge = true; if (background || state->manifest || state->atomic) reply->abort(); }
+            if (state->headers && !range.isEmpty()) {
+                // Already relayed to the player, and a Range response is
+                // never cached, so a second in-RAM copy would be pure waste.
+                state->tooLarge = true;
+            } else {
+                state->body += chunk;
+                if (state->body.size() > maximumObject) { state->body.clear(); state->tooLarge = true; if (background || state->manifest || state->atomic) reply->abort(); }
+            }
         }
     };
     connect(reply, &QNetworkReply::readyRead, this, drain);

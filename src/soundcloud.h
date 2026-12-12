@@ -454,6 +454,7 @@ private:
         int indexedCount = 0;
     };
     QHash<QString, CachedListing> m_listings;
+    QStringList m_listingOrder;  // Least-recently-used first, for eviction.
     QSet<QString> m_collectionSeen;
     int m_collectionSeenGeneration = -1, m_collectionSeenSize = -1;
     int m_collectionAppendOffset = -1;

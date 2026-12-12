@@ -324,6 +324,12 @@ void AudioEffects::enqueue(const QAudioBuffer &buffer) {
 QByteArray AudioEffects::floatSamples(const QAudioBuffer &buffer)
 {
     const auto format = buffer.format();
+    if (format.sampleFormat() == QAudioFormat::Float) {
+        // normalizedSampleValue() is the identity for float samples and
+        // every consumer already replaces non-finite values, so a plain
+        // copy is equivalent to the per-sample loop below.
+        return QByteArray(buffer.constData<char>(), buffer.byteCount());
+    }
     QByteArray result(buffer.sampleCount() * sizeof(float), Qt::Uninitialized);
     auto *output = reinterpret_cast<float *>(result.data());
     const auto *input = buffer.constData<char>();
@@ -366,7 +372,7 @@ bool AudioEffects::Worker::write(const QAudioBuffer &buffer, double volume, cons
     setVolume(volume);
     m_processed = AudioEffects::floatSamples(buffer);
     m_dsp.process(reinterpret_cast<float *>(m_processed.data()), buffer.frameCount());
-    if (m_pendingOffset > 0) { m_pending.remove(0, m_pendingOffset); m_pendingOffset = 0; }
+    if (m_pendingOffset >= 32768) { m_pending.remove(0, m_pendingOffset); m_pendingOffset = 0; }
     if (m_format.sampleFormat() == QAudioFormat::Float) {
         m_pending.append(m_processed);
     } else {
@@ -380,6 +386,7 @@ bool AudioEffects::Worker::write(const QAudioBuffer &buffer, double volume, cons
             std::memcpy(output + i * sizeof(sample), &sample, sizeof(sample));
         }
     }
+    if (!m_pump.isActive()) m_pump.start();
     pump();
     if (m_pending.size() - m_pendingOffset > m_format.bytesForDuration(250000)) {
         m_error = sangeTr("Аудиовыход не успевает обрабатывать звук. Эквалайзер выключен.");
@@ -395,6 +402,6 @@ void AudioEffects::Worker::pump()
     const qint64 written = m_output->write(m_pending.constData() + m_pendingOffset, count);
     if (written > 0) {
         m_pendingOffset += written;
-        if (m_pendingOffset == m_pending.size()) { m_pending.clear(); m_pendingOffset = 0; }
+        if (m_pendingOffset == m_pending.size()) { m_pending.clear(); m_pendingOffset = 0; m_pump.stop(); }
     }
 }

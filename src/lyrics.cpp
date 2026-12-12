@@ -152,8 +152,8 @@ void Lyrics::fetch(const QUrl &url, std::function<void(const QByteArray &)> cons
         --m_pending;
         finish();
     };
-    if (m_cache.contains(url.toString())) {
-        const auto bytes = m_cache.value(url.toString());
+    if (const auto *hit = m_cache.object(url.toString())) {
+        const auto bytes = *hit;
         QTimer::singleShot(0, this, [done, bytes] { done(bytes); }); return;
     }
     if (QDateTime::currentDateTimeUtc() < m_retryAfter.value(url.host())) {
@@ -192,8 +192,7 @@ void Lyrics::fetch(const QUrl &url, std::function<void(const QByteArray &)> cons
             m_hadError = true; done({}); return;
         }
         if (bytes->size() > 2 * 1024 * 1024) { m_hadError = true; done({}); return; }
-        if (m_cache.size() >= 64) m_cache.clear();
-        m_cache.insert(url.toString(), *bytes);
+        m_cache.insert(url.toString(), new QByteArray(*bytes), int(bytes->size() / 1024) + 1);
         done(*bytes);
     });
 }

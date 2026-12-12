@@ -320,11 +320,13 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
             const double value = current + (target - current) * (target > current ? 0.65 : 0.18);
             return value < 0.001 ? 0.0 : value;
         };
+        const auto level = m_waveLevel, bass = m_waveBass, beat = m_waveBeat;
         m_waveLevel = envelope(m_waveLevel, m_waveTargetLevel);
         m_waveBass = envelope(m_waveBass, m_waveTargetBass);
         m_waveBeat = qMax(m_waveTargetBeat, m_waveBeat * 0.80);
         if (m_waveBeat < 0.001) m_waveBeat = 0;
         m_waveTargetLevel *= 0.85; m_waveTargetBass *= 0.85; m_waveTargetBeat = 0;
+        const auto spectrum = m_spectrum;
         for (int i = 0; i < m_spectrum.size(); ++i) {
             const double current = m_spectrum[i].toDouble(), target = m_spectrumTarget[i].toDouble();
             // Gentle spectrum attack/release, independent from the beat animation.
@@ -332,8 +334,8 @@ SoundCloud::SoundCloud(QObject *parent, QNetworkAccessManager *network, std::sha
             m_spectrum[i] = value < 0.001 ? 0.0 : value;
             m_spectrumTarget[i] = target * 0.95;
         }
-        emit spectrumChanged();
-        emit waveAudioChanged();
+        if (m_spectrum != spectrum) emit spectrumChanged();
+        if (m_waveLevel != level || m_waveBass != bass || m_waveBeat != beat) emit waveAudioChanged();
     });
     for (auto *effects : {&m_playerEffects, &m_spareEffects}) {
         connect(effects, &AudioEffects::failed, this, [this](const QString &error) {
@@ -1683,6 +1685,7 @@ void SoundCloud::browse(const QString &page, const QString &query, bool force) {
     if (!force && path == m_lastPath && m_state.value("busy").toBool()) return;
     m_lastPath = path;
     if (!force && m_listings.contains(path)) {
+        m_listingOrder.removeAll(path); m_listingOrder.append(path);
         ++m_listing; const auto cached = m_listings.value(path); m_nextHref = cached.next;
         set("collectionStatus", cached.tracks.isEmpty() ? "empty" : "ready");
         set("busy", false); set("tracks", cached.tracks); set("hasMore", !m_nextHref.isEmpty());
@@ -1759,7 +1762,15 @@ void SoundCloud::collection(const QString &path, bool append) {
         m_nextHref = invalidNext ? QString{} : next;
         if (invalidNext) { cancelCollectionSearch(); set("collectionSearchStatus", "error"); }
         set("hasMore", !m_nextHref.isEmpty()); set("busy", false);
-        if (m_listings.size() >= 8 && !m_listings.contains(m_lastPath)) m_listings.erase(m_listings.begin());
+        if (m_listings.size() >= 8 && !m_listings.contains(m_lastPath)) {
+            QString victim;
+            for (const auto &key : m_listingOrder)
+                if (m_listings.contains(key)) { victim = key; break; }
+            m_listings.remove(victim.isEmpty() ? m_listings.begin().key() : victim);
+        }
+        m_listingOrder.erase(std::remove_if(m_listingOrder.begin(), m_listingOrder.end(),
+            [this](const QString &key) { return !m_listings.contains(key); }), m_listingOrder.end());
+        m_listingOrder.removeAll(m_lastPath); m_listingOrder.append(m_lastPath);
         auto &cached = m_listings[m_lastPath];
         if (!append) { cached.positions.clear(); cached.indexedCount = 0; }
         cached.tracks = m_state.value("tracks").toList(); cached.next = m_nextHref;

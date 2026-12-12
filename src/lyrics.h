@@ -5,6 +5,7 @@
 #include <QPointer>
 #include <QNetworkReply>
 #include <QHash>
+#include <QCache>
 #include <QDateTime>
 #include <QUrlQuery>
 #include <QSet>
@@ -40,7 +41,8 @@ private:
 
     QSet<QString> m_seen;
     QVariantMap m_state;
-    QHash<QString, QByteArray> m_cache;
+    // Byte-budgeted (cost is KiB below): at most ~8 MiB of lyric payloads.
+    QCache<QString, QByteArray> m_cache{8 * 1024};
     quint64 m_generation = 0;
     QHash<QString, QDateTime> m_retryAfter;
     QString m_trackKey, m_trackIdentity;
