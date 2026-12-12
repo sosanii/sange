@@ -43,6 +43,9 @@ set(sange_soundcloud_sources
     src/soundcloudupdates.cpp
 )
 qt_add_executable(scrip ${executable_options} src/discordpresence.cpp src/discordpresence.h src/plugins.cpp src/plugins.h src/pluginruntime.cpp src/pluginruntime.h src/pluginmanifest.cpp src/pluginmanifest.h src/main.cpp src/dnsroute.cpp src/dnsroute.h src/languagecontroller.h src/translations_en.inc src/diagnostics.cpp src/diagnostics.h src/linkrouter.cpp src/linkrouter.h src/lyrics.cpp src/lyrics.h ${sange_soundcloud_sources} src/recommendationpreferences.cpp src/soundcloudsocial.cpp src/soundcloud.h src/audioeffects.cpp src/audioeffects.h src/streamcache.cpp src/streamcache.h src/artworknetwork.cpp src/artworknetwork.h src/trackwaveform.cpp src/trackwaveform.h src/textgeometry.cpp src/textgeometry.h src/collectionmodel.cpp src/collectionmodel.h)
+if(WIN32)
+    target_sources(scrip PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/sange.rc")
+endif()
 set(SCRIP_APP_VERSION "${PROJECT_VERSION}")
 target_compile_definitions(scrip PRIVATE SCRIP_VERSION="${SCRIP_APP_VERSION}")
 set_source_files_properties(qml/DiagnosticsPanel.qml PROPERTIES QT_RESOURCE_ALIAS DiagnosticsPanel.qml)
