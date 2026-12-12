@@ -50,6 +50,13 @@ try {
     Build-Installer $payload1 $output1 'v1'
     Build-Installer $payload2 $output2 'v2' $true
 
+    # Leftovers of an interrupted first install (stage/backup without a
+    # transaction marker, plus a zero-byte marker left by a setup that died
+    # before flushing it) must be cleaned up, not abort every later install.
+    New-Item -ItemType Directory -Path "${install}.__SCrip_stage", "${install}.__SCrip_backup" -Force | Out-Null
+    Set-Content (Join-Path "${install}.__SCrip_stage" 'junk.txt') 'partial payload'
+    Set-Content (Join-Path "${install}.__SCrip_backup" 'junk.txt') 'partial backup'
+    New-Item -ItemType File -Path "${install}.__SCrip_marker" -Force | Out-Null
     $initialInstall = Start-Process -FilePath $output1 -ArgumentList '/S' -PassThru -Wait
     Write-Host "Initial NSIS installer exit code: $($initialInstall.ExitCode)"
     Assert ($initialInstall.ExitCode -eq 0) 'Initial install failed.'

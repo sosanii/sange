@@ -57,7 +57,8 @@ Update together:
 
 - `project(Sange VERSION ...)` and the increasing Android version code in
   `CMakeLists.txt` (2.1.0 used 20100).
-- All three installer version fields in `packaging/windows/installer.nsi`.
+- The single `APP_VERSION` define in `packaging/windows/installer.nsi` (it
+  feeds VIProductVersion, FileVersion and DisplayVersion).
 - `packaging/linux/control` and `packaging/linux/PKGBUILD`.
 - `CHANGELOG.md`, `release-notes/<version>.md`, README downloads and current
   installation/wiki instructions. Preserve historical release records.

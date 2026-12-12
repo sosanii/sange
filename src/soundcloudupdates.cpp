@@ -393,7 +393,7 @@ void SoundCloud::startUpdateInstaller()
         set("updateInstalling", false); set("updateError", sangeTr("Не удалось открыть мастер установки Windows.")); set("updateResult", sangeTr("Ошибка запуска установщика"));
     } else {
         set("updateError", "");
-        set("updateResult", sangeTr("Мастер установки Windows открыт. Завершите его; результат будет проверен при следующем запуске."));
+        set("updateResult", sangeTr("Мастер установки Windows открыт, Sange сейчас закроется. Завершите установку; результат будет проверен при следующем запуске."));
         HANDLE installer = OpenProcess(SYNCHRONIZE, FALSE, DWORD(installerPid));
         if (installer) {
             auto *watcher = new QTimer(this); watcher->setInterval(500);
@@ -407,6 +407,11 @@ void SoundCloud::startUpdateInstaller()
         } else {
             set("updateResult", sangeTr("Мастер установки открыт. Завершите его; перезапустите Sange после установки или отмены."));
         }
+        // NSIS setup refuses to replace files of the running application, and
+        // closing the window only hides Sange to the tray, so the setup would
+        // wait forever. Exit fully; the pending version is verified at the
+        // next start (see updates/pendingVersion handling in SoundCloud).
+        QTimer::singleShot(0, this, [] { QCoreApplication::quit(); });
     }
 #elif defined(Q_OS_MACOS)
     const bool opened = QDesktopServices::openUrl(QUrl::fromLocalFile(m_updatePath));
