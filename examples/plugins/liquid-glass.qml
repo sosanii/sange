@@ -35,20 +35,8 @@ Item {
         restoreMode: Binding.RestoreBindingOrValue
     }
     Binding {
-        target: glass.app; property: "line"
-        value: "#55ffffff"
-        when: sdk.active && !!glass.app
-        restoreMode: Binding.RestoreBindingOrValue
-    }
-    Binding {
         target: glass.app; property: "ink"
         value: "#f2f5f8"
-        when: sdk.active && !!glass.app
-        restoreMode: Binding.RestoreBindingOrValue
-    }
-    Binding {
-        target: glass.app; property: "muted"
-        value: "#aeb7c2"
         when: sdk.active && !!glass.app
         restoreMode: Binding.RestoreBindingOrValue
     }
