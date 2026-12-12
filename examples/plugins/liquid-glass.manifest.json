@@ -1,0 +1,24 @@
+{
+  "api": 2,
+  "kind": "qml",
+  "id": "liquid-glass",
+  "name": "Liquid Glass",
+  "description": "Полупрозрачная стеклянная тема для Sange: единая палитра, стеклянные навигация, инспектор и плеер. Требует доверенного QML-доступа.",
+  "version": "1.0.0",
+  "requiresHost": {
+    "min": "1.6.0",
+    "maxExclusive": "3.0.0"
+  },
+  "permissions": [
+    "code.execute"
+  ],
+  "settings": [],
+  "contributions": [
+    {
+      "id": "main",
+      "type": "runtime",
+      "source": ""
+    }
+  ],
+  "rules": []
+}
