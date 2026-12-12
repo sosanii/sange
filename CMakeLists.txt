@@ -109,8 +109,9 @@ qt_add_shaders(scrip wave_shaders
 qt_add_resources(scrip controls_style PREFIX "/" BASE "resources" FILES resources/qtquickcontrols2.conf)
 qt_add_resources(scrip callback_page PREFIX "/" FILES resources/callback.html)
 qt_add_resources(scrip interface_fonts PREFIX "/fonts" BASE "resources/fonts" FILES
-    resources/fonts/GoogleSansFlex.ttf
-    resources/fonts/GoogleSansCyrillic.ttf
+    resources/fonts/AminahsSchoolbookSansSerif-Bold.ttf
+    resources/fonts/AminahsSchoolbookSansSerif-LICENSE.txt
+    resources/fonts/AminahsSchoolbookSansSerif-COPYRIGHT.txt
     resources/fonts/GoogleSansFlex-OFL.txt
     resources/fonts/GoogleSans-OFL.txt
 )

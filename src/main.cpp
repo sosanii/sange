@@ -120,8 +120,7 @@ int main(int argc, char *argv[])
     }
 #endif
     QStringList interfaceFontFamilies;
-    for (const auto &path : {QStringLiteral(":/fonts/GoogleSansFlex.ttf"),
-                            QStringLiteral(":/fonts/GoogleSansCyrillic.ttf")}) {
+    for (const auto &path : {QStringLiteral(":/fonts/AminahsSchoolbookSansSerif-Bold.ttf")}) {
         const int fontId = QFontDatabase::addApplicationFont(path);
         if (fontId >= 0)
             interfaceFontFamilies.append(QFontDatabase::applicationFontFamilies(fontId));
