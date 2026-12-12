@@ -1990,6 +1990,7 @@ private slots:
         const auto contents = before.readAll(); before.close();
 #endif
         sc.savePlaybackPosition();
+        sc.m_progressStore.flush();  // Checkpoint writes land on the store worker thread.
         QCOMPARE(settings.value("playback/waves/library").toByteArray(), snapshot);
 #ifndef Q_OS_WIN
         // Windows QSettings uses the registry rather than a file.
